@@ -1,0 +1,29 @@
+{
+  "looks": {
+    "jost-white": {
+      "label": "Jost white",
+      "font": {"name": "Jost SemiBold", "file": "Jost-SemiBold.ttf"},
+      "size": 128,
+      "text": "#FFFFFF",
+      "glow": "#2D2B55",
+      "highlight": null
+    },
+    "jost-yellow": {
+      "label": "Jost yellow highlight",
+      "font": {"name": "Jost SemiBold", "file": "Jost-SemiBold.ttf"},
+      "size": 128,
+      "text": "#FFFFFF",
+      "glow": "#2D2B55",
+      "highlight": "#FFD400"
+    },
+    "inter-punch": {
+      "label": "Inter punch",
+      "font": {"name": "Inter 18pt Black", "file": "Inter_18pt-Black.ttf"},
+      "fallback_font": {"name": "Jost SemiBold", "file": "Jost-SemiBold.ttf"},
+      "size": 120,
+      "text": "#FFFFFF",
+      "glow": "#111111",
+      "highlight": "#3CCF8E"
+    }
+  }
+}

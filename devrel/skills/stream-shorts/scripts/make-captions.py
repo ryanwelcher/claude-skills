@@ -11,6 +11,9 @@ file lines up with the rendered clip.
                 caption_y; default 900).
 --fixes JSON    a JSON object of {"heard": "meant"} phrase fixes for this clip,
                 on top of glossary.json. Matching ignores case and punctuation.
+--look JSON     a caption look: {"font": {"name", "file"}, "size", "text",
+                "glow", "highlight"} with #RRGGBB colours (highlight may be
+                null). Replaces --font.
 --text          print the caption groups as text, one per line, instead of
                 writing the .ass file (pass - as <out.ass>).
 
@@ -37,6 +40,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--caption-y", type=int, default=900)
 ap.add_argument("--fixes", default="{}")
 ap.add_argument("--font", default=FONT)
+ap.add_argument("--look", default=None)
 ap.add_argument("--text", action="store_true")
 ap.add_argument("words_path")
 ap.add_argument("start", type=float)
@@ -45,6 +49,29 @@ ap.add_argument("out_path")
 args = ap.parse_args()
 words_path, start, end, out_path = args.words_path, args.start, args.end, args.out_path
 CAPTION_Y = args.caption_y
+
+# A caption look (stream-trim's caption-looks.json): font, size, text and glow
+# colours, and a colour for the word being spoken (or null). Without one the
+# file is exactly the default look.
+def ass_colour(hex_rgb, alpha="00"):
+    """#RRGGBB -> &HAABBGGRR."""
+    if not re.fullmatch(r"#[0-9A-Fa-f]{6}", str(hex_rgb)):
+        raise ValueError("colour %r is not #RRGGBB" % (hex_rgb,))
+    h = hex_rgb[1:].upper()
+    return "&H%s%s%s%s" % (alpha, h[4:6], h[2:4], h[0:2])
+
+FONT_NAME, FONT_SIZE = args.font, SIZE
+TEXT, GLOW, HIGHLIGHT = "&H00FFFFFF", "&H00552B2D", None
+GLOW_EDGE = "&H40552B2D"
+if args.look is not None:
+    try:
+        look = json.loads(args.look)
+        FONT_NAME, FONT_SIZE = look["font"]["name"], int(look["size"])
+        TEXT, GLOW = ass_colour(look["text"]), ass_colour(look["glow"])
+        GLOW_EDGE = ass_colour(look["glow"], "40")
+        HIGHLIGHT = ass_colour(look["highlight"]) if look.get("highlight") else None
+    except (ValueError, KeyError, TypeError) as err:
+        sys.exit("ERROR: --look is not a caption look: %s" % err)
 words = [w for w in json.load(open(words_path)) if w[0] >= start and w[1] <= end]
 
 def ts(t):
@@ -138,8 +165,18 @@ for g, group in enumerate(groups):
     ms = int(round((g_end - g_start) * 1000))
     text = " ".join(esc(w[2]) for w in group).upper()
     span = "%s,%s" % (ts(g_start), ts(g_end))
+    face = text
+    if HIGHLIGHT:
+        # Each word turns the highlight colour (letters and outline) while
+        # it's spoken. Times are ms from the event's start.
+        def lit(w):
+            a = min(ms, max(0, int(round((w[0] - g_start) * 1000))))
+            b = min(ms, max(a, int(round((w[1] - g_start) * 1000))))
+            return ("{\\1c%s&\\3c%s&\\t(%d,%d,\\1c%s&\\3c%s&)\\t(%d,%d,\\1c%s&\\3c%s&)}%s"
+                    % (TEXT, TEXT, a, a, HIGHLIGHT, HIGHLIGHT, b, b, TEXT, TEXT, esc(w[2]).upper()))
+        face = " ".join(lit(w) for w in group)
     events.append("Dialogue: 0,%s,Glow,,0,0,0,,{\\pos(540,%d)%s}%s" % (span, CAPTION_Y, whip(ms, 10), text))
-    events.append("Dialogue: 1,%s,Face,,0,0,0,,{\\pos(540,%d)%s}%s" % (span, CAPTION_Y, whip(ms, 0), text))
+    events.append("Dialogue: 1,%s,Face,,0,0,0,,{\\pos(540,%d)%s}%s" % (span, CAPTION_Y, whip(ms, 0), face))
 
 with open(out_path, "w", encoding="utf-8") as fh:
     fh.write("""[Script Info]
@@ -151,10 +188,10 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Glow,{font},{size},&H00552B2D,&H00552B2D,&H40552B2D,&H00000000,0,0,0,0,100,100,0,0,1,12,0,5,40,40,0,1
-Style: Face,{font},{size},&H00FFFFFF,&H00FFFFFF,&H00FFFFFF,&H00000000,0,0,0,0,100,100,0,0,1,2.5,0,5,40,40,0,1
+Style: Glow,{font},{size},{glow},{glow},{edge},&H00000000,0,0,0,0,100,100,0,0,1,12,0,5,40,40,0,1
+Style: Face,{font},{size},{text},{text},{text},&H00000000,0,0,0,0,100,100,0,0,1,2.5,0,5,40,40,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-""".format(font=args.font, size=SIZE))
+""".format(font=FONT_NAME, size=FONT_SIZE, glow=GLOW, edge=GLOW_EDGE, text=TEXT))
     fh.write("\n".join(events) + "\n")
