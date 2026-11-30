@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Render, preview, or print captions for clips listed in a shorts.json.
 
-Usage: shorts.py [--draft | --preview | --captions] [--dry-run] <shorts.json> [CLIP ...]
+Usage: shorts.py [--draft | --preview | --still SECS | --captions] [--dry-run] <shorts.json> [CLIP ...]
 
 CLIP is a clip's number (the NN- prefix of its file) or "all" (the default).
 Outputs go next to shorts.json: <file> for a render, <file>.jpg for a preview,
@@ -42,11 +42,16 @@ def fail(msg):
 
 args = sys.argv[1:]
 mode = None
+still = None
 dry = False
 while args and args[0].startswith("--"):
     flag = args.pop(0)
     if flag in ("--draft", "--preview", "--captions"):
         mode = flag
+    elif flag == "--still":
+        if not args:
+            fail("--still needs a time")
+        mode, still = flag, args.pop(0)
     elif flag == "--dry-run":
         dry = True
     else:
@@ -104,8 +109,12 @@ for clip in chosen:
         out = os.path.splitext(out)[0] + ".jpg"
     elif mode == "--draft":
         out = os.path.splitext(out)[0] + ".draft.mp4"
+    elif mode == "--still":
+        out = os.path.splitext(out)[0] + ".still.jpg"
     cmd = ["bash", RENDER]
-    if mode:
+    if mode == "--still":
+        cmd += [mode, still]
+    elif mode:
         cmd.append(mode)
     if dry:
         cmd.append("--dry-run")
@@ -118,6 +127,9 @@ for clip in chosen:
         cmd += ["--mix-audio", manifest["mix_audio"]]
     if mode != "--captions":
         cmd += SETUP
+    # The clip's caption look (stream-trim writes the resolved settings).
+    if clip.get("look"):
+        cmd += ["--look", json.dumps(clip["look"])]
     if clip.get("fixes"):
         cmd += ["--fixes", json.dumps(clip["fixes"])]
     cmd += [manifest["recording"], manifest["words"], str(clip["start"]), str(clip["end"]), out]

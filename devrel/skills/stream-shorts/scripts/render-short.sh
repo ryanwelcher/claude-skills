@@ -28,6 +28,10 @@
 #                  for 6+ tracks, else mic on track 1 and no lag.
 #   --font-name NAME, --font-file FILE
 #                  caption font (default Jost SemiBold, Jost-SemiBold.ttf).
+#   --look JSON    a caption look (font, size, colours, highlight; see
+#                  make-captions.py). Its font replaces --font-name/--font-file.
+#   --still SECS   write one full-size frame at SECS (transcript clock) with
+#                  the layout and captions to <out> (a .jpg).
 #   --draft        a quick look at the clip: 540x960, mic audio only (ignores
 #                  --mix-audio), same cut, crop and captions.
 #   --preview      write the layout frame instead of the clip.
@@ -54,6 +58,8 @@ MIC_LAG=""
 TRANSCRIPT_LAG=""
 FONT_NAME=""
 FONT_FILE="Jost-SemiBold.ttf"
+LOOK=""
+STILL=""
 DRAFT=0
 MODE=render
 DRY=0
@@ -68,6 +74,8 @@ while [ $# -gt 0 ]; do
     --transcript-lag-frames) TRANSCRIPT_LAG="$2"; shift 2 ;;
     --font-name) FONT_NAME="$2"; shift 2 ;;
     --font-file) FONT_FILE="$2"; shift 2 ;;
+    --look) LOOK="$2"; shift 2 ;;
+    --still) STILL="$2"; MODE=still; shift 2 ;;
     --draft) DRAFT=1; shift ;;
     --preview) MODE=preview; shift ;;
     --captions) MODE=captions; shift ;;
@@ -104,6 +112,13 @@ FADES="afade=t=in:d=$FADE,afade=t=out:st=$(awk -v d="$DUR" -v f="$FADE" 'BEGIN {
 LAYOUT_OUT="$(python3 "$SCRIPT_DIR/layout.py" "$LAYOUT_NAME" "$PAN_X")"
 LAYOUT="$(sed -n 1p <<< "$LAYOUT_OUT")"
 CAPTION_Y="$(sed -n 2p <<< "$LAYOUT_OUT")"
+
+LOOK_ARGS=()
+if [ -n "$LOOK" ]; then
+  LOOK_ARGS=(--look "$LOOK")
+  FONT_FILE="$(python3 -c 'import json, sys; print(json.loads(sys.argv[1])["font"]["file"])' "$LOOK")" \
+    || { echo "ERROR: --look is not a caption look" >&2; exit 1; }
+fi
 
 if [ "$MODE" = captions ]; then
   python3 "$SCRIPT_DIR/make-captions.py" --text --caption-y "$CAPTION_Y" --fixes "$FIXES" "$WORDS" "$S" "$E" -
@@ -157,8 +172,10 @@ if ! grep -qw ass <<< "$FILTERS"; then
   exit 1
 fi
 
-# Without the brand font libass silently swaps in another one.
-if [ ! -f "$HOME/Library/Fonts/$FONT_FILE" ] && [ ! -f "/Library/Fonts/$FONT_FILE" ]; then
+# Without the font libass silently swaps in another one. Fontconfig finds
+# fonts wherever they're installed, including the system's.
+FONTS="$(fc-list -f '%{file}\n' 2>/dev/null || true)"
+if ! awk -v f="/$FONT_FILE" 'substr($0, length($0) - length(f) + 1) == f { found = 1 } END { exit !found }' <<< "$FONTS"; then
   if [ "$FONT_FILE" = "Jost-SemiBold.ttf" ]; then
     echo "ERROR: caption font missing. Install the static Jost-SemiBold.ttf (Google Fonts, Jost) into ~/Library/Fonts." >&2
   else
@@ -174,7 +191,18 @@ TMP="$(mktemp -d)"
 [ "$DRY" -eq 1 ] || trap 'rm -rf "$TMP"' EXIT
 FONT_ARGS=()
 [ -z "$FONT_NAME" ] || FONT_ARGS=(--font "$FONT_NAME")
-python3 "$SCRIPT_DIR/make-captions.py" --caption-y "$CAPTION_Y" --fixes "$FIXES" ${FONT_ARGS[@]+"${FONT_ARGS[@]}"} "$WORDS" "$S" "$E" "$TMP/captions.ass"
+python3 "$SCRIPT_DIR/make-captions.py" --caption-y "$CAPTION_Y" --fixes "$FIXES" ${FONT_ARGS[@]+"${FONT_ARGS[@]}"} ${LOOK_ARGS[@]+"${LOOK_ARGS[@]}"} "$WORDS" "$S" "$E" "$TMP/captions.ass"
+
+if [ "$MODE" = still ]; then
+  # Captions are timed from S, so the frame is stamped with its time in the clip.
+  REL="$(awk -v t="$(to_secs "$STILL")" -v s="$S" 'BEGIN { r = t - s; print (r < 0 ? 0 : r) }')"
+  AT="$(awk -v v="$VS" -v r="$REL" 'BEGIN { print v + r }')"
+  mkdir -p "$(dirname "$OUT")"
+  run ffmpeg -nostdin -loglevel error -y -ss "$AT" -i "$IN" -frames:v 1 \
+    -filter_complex "${LAYOUT},setpts=PTS-STARTPTS+${REL}/TB,ass=$TMP/captions.ass[v]" -map "[v]" -q:v 3 "$OUT"
+  [ "$DRY" -eq 1 ] || echo "STILL: $OUT"
+  exit 0
+fi
 
 mkdir -p "$(dirname "$OUT")"
 VSCALE=""
