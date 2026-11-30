@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
 
 import prepare  # noqa: E402
 import profiles  # noqa: E402
+import looks  # noqa: E402
 import server  # noqa: E402
 from test_measure import make_mp4  # noqa: E402
 
@@ -28,6 +29,7 @@ if os.environ.get("STUB_PROFILE_LOG"):
     with open(os.environ["STUB_PROFILE_LOG"], "a") as f:
         f.write(os.environ.get("STREAM_TRIM_PROFILE", "-") + "\\n")
 mode = args.pop(0) if args[0].startswith("--") else None
+still = args.pop(0) if mode == "--still" else None
 manifest, n = args
 m = json.load(open(manifest))
 clip = next(c for c in m["clips"] if int(c["file"].split("-")[0]) == int(n))
@@ -38,6 +40,9 @@ if mode == "--preview":
 elif mode == "--draft":
     open(os.path.splitext(out)[0] + ".draft.mp4", "wb").write(b"DRAFTMP4")
     print("SHORT: x")
+elif mode == "--still":
+    open(os.path.splitext(out)[0] + ".still.jpg", "wb").write(b"STILL")
+    print("STILL: x")
 elif mode == "--captions":
     print("== " + clip["file"])
     print("HELLO WORLD")
@@ -54,6 +59,10 @@ else:
     open(out, "wb").write(b"MP4")
     print("SHORT: " + out)
 """
+
+FONTS = [{"name": "Jost SemiBold", "file": "Jost-SemiBold.ttf", "path": "/f/Jost-SemiBold.ttf"}]
+MINE = {"label": "Mine", "font": {"name": "Jost SemiBold", "file": "Jost-SemiBold.ttf"}, "size": 110,
+        "text": "#FFFFFF", "glow": "#000000", "highlight": "#FF0000"}
 
 ANALYSIS = {"raw": "x", "duration": 100.0, "fps": 23.976, "silences": [[0, 70]],
             "voice_start": 70, "voice_end": 90, "in": 69.5, "out": 91.0}
@@ -84,6 +93,12 @@ class ServerTest(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         self.shorts = os.path.join(self.tmp.name, "shorts")
+        conf = mock.patch.dict(os.environ, {"STREAM_TRIM_CONFIG": os.path.join(self.tmp.name, "config")})
+        conf.start()
+        self.addCleanup(conf.stop)
+        fonts = mock.patch.object(looks, "fonts", return_value=FONTS)
+        fonts.start()
+        self.addCleanup(fonts.stop)
         self.srv = server.make_server(self.raw, profiles.load("ryan-obs"), port=0, shorts_py=self.stub)
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.base = f"http://127.0.0.1:{self.srv.server_address[1]}"
@@ -461,6 +476,9 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(m["words"], "/w.json")
         with open(self.cand_path, "rb") as f:
             self.assertEqual(f.read(), before)
+        r = self.shorts_state()["rendered"]["1"]
+        self.assertEqual(r["caption_look"], "profile")
+        self.assertEqual(r["look"]["size"], 128)
 
     def test_shorts_render_progress(self):
         self.write_edit()
@@ -534,6 +552,83 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(json.load(f)["clips"][0]["layout"], "me-square")
 
     # -- the overhauled Shorts tab: rendered, dismissed --
+
+    # -- caption looks --
+
+    def work_clip(self):
+        with open(os.path.join(self.cache, "shorts-work", "manifest.json")) as f:
+            return json.load(f)["clips"][0]
+
+    def test_looks_endpoint(self):
+        got = json.loads(self.get("/api/looks")[2])
+        self.assertEqual(got["default"], "profile")
+        self.assertTrue(got["looks"]["jost-white"]["builtin"])
+        self.assertIsNone(got["error"])
+        self.assertEqual(self.shorts_state()["default_look"], "profile")
+        self.assertIn("jost-yellow", self.shorts_state()["looks"])
+
+    def test_save_and_delete_look(self):
+        self.assertEqual(self.post("/api/looks", {"id": "mine", "look": MINE})[0], 200)
+        self.assertFalse(json.loads(self.get("/api/looks")[2])["looks"]["mine"]["builtin"])
+        self.assertEqual(self.post("/api/looks", {"id": "mine", "look": MINE})[0], 409)
+        self.assertEqual(self.post("/api/looks", {"id": "mine", "look": MINE, "overwrite": True})[0], 200)
+        self.assertEqual(self.post("/api/looks", {"id": "jost-white", "look": MINE, "overwrite": True})[0], 409)
+        self.assertEqual(self.post("/api/looks", {"id": "bad", "look": {**MINE, "size": 5}})[0], 400)
+        self.assertEqual(self.post("/api/looks/delete", {"id": "mine"})[0], 200)
+        self.assertNotIn("mine", json.loads(self.get("/api/looks")[2])["looks"])
+        self.assertEqual(self.post("/api/looks/delete", {"id": "jost-white"})[0], 404)
+
+    def test_fonts_endpoint(self):
+        self.assertEqual(json.loads(self.get("/api/fonts")[2]), FONTS)
+
+    def test_clip_gets_look(self):
+        self.write_candidates()
+        self.assertEqual(self.post("/api/shorts/preview", {"n": 1, "start": 20, "end": 30,
+                                                           "caption_look": "jost-yellow"})[0], 200)
+        clip = self.work_clip()
+        self.assertEqual((clip["caption_look"], clip["look"]["highlight"]), ("jost-yellow", "#FFD400"))
+        self.assertNotIn("label", clip["look"])
+
+    def test_clip_default_look(self):
+        self.write_candidates()
+        self.post("/api/shorts/preview", {"n": 1, "start": 20, "end": 30})
+        self.assertEqual(self.work_clip()["caption_look"], "profile")
+        self.assertEqual(self.work_clip()["look"]["font"]["name"], "Jost SemiBold")
+
+    def test_unknown_look_falls_back(self):
+        self.write_candidates()
+        self.assertEqual(self.post("/api/shorts/preview", {"n": 1, "start": 20, "end": 30,
+                                                           "caption_look": "gone"})[0], 200)
+        self.assertEqual(self.work_clip()["caption_look"], "profile")
+
+    def test_builder_look_on_clip(self):
+        self.write_candidates()
+        self.assertEqual(self.post("/api/shorts/draft", {"n": 1, "start": 20, "end": 30, "look": MINE})[0], 200)
+        clip = self.work_clip()
+        self.assertIsNone(clip["caption_look"])
+        self.assertEqual(clip["look"]["highlight"], "#FF0000")
+        self.assertEqual(self.post("/api/shorts/draft", {"n": 1, "start": 20, "end": 30,
+                                                         "look": {**MINE, "text": "white"}})[0], 400)
+
+    def test_still(self):
+        words = os.path.join(self.tmp.name, "words.json")
+        with open(words, "w") as f:
+            json.dump([[20.5, 21.0, "a"], [24.0, 24.6, "mid"], [28.0, 28.5, "b"], [40.0, 40.5, "far"]], f)
+        self.write_candidates(json.dumps({"recording": self.raw, "words": words,
+                                          "clips": [{"file": "01-one.mp4", "start": 20, "end": 30}]}))
+        code, body = self.post("/api/shorts/still", {"n": 1, "start": 20, "end": 30, "caption_look": "jost-yellow"})
+        self.assertEqual(code, 200, body)
+        with open(self.log) as f:
+            args = json.loads(f.read().splitlines()[-1])
+        self.assertEqual(args[:2], ["--still", "24.3"])
+        code, headers, data = self.get(body["url"])
+        self.assertEqual((code, headers["Content-Type"], data), (200, "image/jpeg", b"STILL"))
+
+    def test_still_without_words(self):
+        self.write_candidates()
+        self.assertEqual(self.post("/api/shorts/still", {"n": 1, "start": 20, "end": 30})[0], 200)
+        with open(self.log) as f:
+            self.assertEqual(json.loads(f.read().splitlines()[-1])[:2], ["--still", "25.0"])
 
     def test_shorts_rendered_and_dismissed(self):
         self.write_candidates()

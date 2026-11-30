@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import attention
 import audio_chain
+import looks
 import prepare
 import profiles
 import streams
@@ -81,6 +82,7 @@ class TrimServer(ThreadingHTTPServer):
         self.lock = threading.Lock()
         self.work_lock = threading.Lock()  # one preview/captions run at a time
         self.shorts_status = {"state": "idle", "clips": {}}
+        self._fonts = None  # installed static fonts, looked up once
         # Show in Finder. Tests swap it for a list's append.
         self.open_cmd = lambda args: subprocess.run(args, check=False)
         # Set by Claude Code hooks (attention.py) while Claude waits on Ryan in the terminal.
@@ -104,7 +106,8 @@ class TrimServer(ThreadingHTTPServer):
             n = shorts_view.number(c) if isinstance(c, dict) else None
             if n is None:
                 continue
-            out[str(n)] = {**{k: c.get(k) for k in ("file", "start", "end", "layout", "pan_x", "fixes")},
+            out[str(n)] = {**{k: c.get(k) for k in ("file", "start", "end", "layout", "pan_x", "fixes",
+                                                    "caption_look", "look")},
                            "exists": os.path.exists(os.path.join(self.shorts_dir, c["file"]))}
         return out
 
@@ -580,12 +583,55 @@ class TrimServer(ThreadingHTTPServer):
             out[name] = {"label": layout.get("label"), "pan": band and band["pan"], "x": band and band["crop"][2]}
         return out, default
 
+    # -- caption looks --
+
+    def font_list(self):
+        if self._fonts is None:
+            self._fonts = looks.fonts()
+        return self._fonts
+
+    def looks_state(self):
+        return looks.load(self.profile, self.font_list())
+
+    def save_look(self, body):
+        if not isinstance(body, dict):
+            return 400, {"error": "expected {\"id\", \"look\", \"overwrite\"}"}
+        try:
+            looks.save(body.get("id"), body.get("look"), body.get("overwrite") is True, self.font_list())
+        except looks.LookError as e:
+            return e.code, {"error": str(e)}
+        return 200, self.looks_state()
+
+    def delete_look(self, body):
+        try:
+            looks.delete(body.get("id") if isinstance(body, dict) else None)
+        except looks.LookError as e:
+            return e.code, {"error": str(e)}
+        return 200, self.looks_state()
+
+    def still_time(self, clip, words):
+        """The middle of the word nearest the clip's middle (transcript clock),
+        so a highlighted word shows; the clip's middle when there are no words."""
+        start, end = shorts_view.to_secs(clip["start"]), shorts_view.to_secs(clip["end"])
+        mid = (start + end) / 2
+        try:
+            with open(words) as f:
+                inside = [w for w in json.load(f) if w[0] >= start and w[1] <= end]
+        except (OSError, ValueError, TypeError, IndexError):
+            inside = []
+        if not inside:
+            return round(mid, 2)
+        w = min(inside, key=lambda w: abs((w[0] + w[1]) / 2 - mid))
+        return round((w[0] + w[1]) / 2, 2)
+
     def shorts_state(self):
         clips, _, error = self.candidates()
         with self.lock:
             render_state = json.loads(json.dumps(self.shorts_status))
         layouts, default = self.layouts()
-        return {"profile": self.profile["name"], "edit": self.edit(), "shift": self.shift,
+        ls = self.looks_state()
+        return {"looks": ls["looks"], "default_look": ls["default"], "looks_error": ls["error"],
+                "profile": self.profile["name"], "edit": self.edit(), "shift": self.shift,
                 "candidates": clips, "error": error, "finding": self.finding(), "titles": self.titles(), "thumbs": self.thumbs_public(),
                 "rendered": self.rendered(), "dismissed": self.dismissed(),
                 "layouts": layouts, "default_layout": default, "render": render_state}
@@ -624,12 +670,24 @@ class TrimServer(ThreadingHTTPServer):
             if not isinstance(pick["fixes"], dict):
                 raise ValueError("fixes must be {heard: meant}")
             clip["fixes"] = pick["fixes"]
+        # The caption look: the builder sends one being made, the editor a look's id.
+        if pick.get("look") is not None:
+            if not isinstance(pick["look"], dict):
+                raise ValueError("look must be a caption look")
+            try:
+                clean = looks.validate({"label": "Unsaved", **pick["look"]}, self.font_list())
+            except looks.LookError as e:
+                raise ValueError(str(e))
+            clip["caption_look"], clip["look"] = None, {k: clean[k] for k in looks.SETTINGS}
+        else:
+            clip["caption_look"], clip["look"] = looks.resolve(pick.get("caption_look"), self.looks_state())
         return clip, words
 
     def run_work(self, mode, pick):
-        """Run shorts.py --preview, --draft or --captions on a one-clip manifest in
-        the cache. Returns (clip, stdout). Raises ValueError on a failure."""
+        """Run shorts.py --preview, --draft, --still or --captions on a one-clip
+        manifest in the cache. Returns (clip, stdout). Raises ValueError on a failure."""
         clip, words = self.build_clip(pick)
+        args = [mode, str(self.still_time(clip, words))] if mode == "--still" else [mode]
         with self.work_lock:
             os.makedirs(self.work, exist_ok=True)
             layouts = os.path.join(self.shorts_dir, "layouts.json")
@@ -641,7 +699,7 @@ class TrimServer(ThreadingHTTPServer):
             manifest = os.path.join(self.work, "manifest.json")
             write_json(manifest, {"recording": self.raw, "words": words,
                                   **shorts_view.profile_fields(self.profile), "clips": [clip]})
-            r = subprocess.run([sys.executable, self.shorts_py, mode, manifest,
+            r = subprocess.run([sys.executable, self.shorts_py, *args, manifest,
                                 str(shorts_view.number(clip))], env=self.shorts_env(),
                                capture_output=True, text=True, timeout=300)
         if r.returncode != 0:
@@ -784,6 +842,7 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         m = re.fullmatch(r"/shorts/preview/(\d+)\.jpg", path)
         d = re.fullmatch(r"/shorts/draft/(\d+)\.mp4", path)
+        st = re.fullmatch(r"/shorts/still/(\d+)\.jpg", path)
         rf = re.fullmatch(r"/shorts/file/(\d+)\.mp4", path)
         if path == "/thumb":
             from urllib.parse import parse_qs, urlsplit
@@ -804,6 +863,12 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_ranged(mp4)
             else:
                 self.send_json(404, {"error": "no such draft"})
+        elif st:
+            jpg = s.preview_path(int(st.group(1)), ".still.jpg")
+            if jpg:
+                self.send_file(jpg, "image/jpeg")
+            else:
+                self.send_json(404, {"error": "no such still"})
         elif m:
             jpg = s.preview_path(int(m.group(1)))
             if jpg:
@@ -824,6 +889,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, s.shorts_state())
         elif self.path == "/api/render":
             self.send_json(200, s.render_status())
+        elif self.path == "/api/looks":
+            self.send_json(200, s.looks_state())
+        elif self.path == "/api/fonts":
+            self.send_json(200, s.font_list())
         elif self.path == "/api/streams":
             self.send_json(200, s.streams())
         elif self.path == "/api/titles":
@@ -854,7 +923,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.send_json(*s.start_render(float(in_s), float(out_s)))
         elif self.path in ("/api/shorts/preview", "/api/shorts/draft", "/api/shorts/captions",
-                           "/api/shorts/render"):
+                           "/api/shorts/still", "/api/shorts/render"):
             try:
                 body = json.loads(raw_body)
                 if not isinstance(body, dict):
@@ -878,6 +947,10 @@ class Handler(BaseHTTPRequestHandler):
                 n = shorts_view.number(clip)
                 mtime = os.path.getmtime(s.preview_path(n, ".draft.mp4"))
                 self.send_json(200, {"url": f"/shorts/draft/{n}.mp4?v={mtime}"})
+            elif mode == "--still":
+                n = shorts_view.number(clip)
+                mtime = os.path.getmtime(s.preview_path(n, ".still.jpg"))
+                self.send_json(200, {"url": f"/shorts/still/{n}.jpg?v={mtime}"})
             else:
                 n = shorts_view.number(clip)
                 mtime = os.path.getmtime(s.preview_path(n))
@@ -911,6 +984,13 @@ class Handler(BaseHTTPRequestHandler):
                 return
             fn = {"/api/thumbs": s.post_thumbs, "/api/thumb": s.thumb_action, "/api/thumbs/done": s.thumbs_done}
             self.send_json(*fn[self.path](body))
+        elif self.path in ("/api/looks", "/api/looks/delete"):
+            try:
+                body = json.loads(raw_body)
+            except ValueError:
+                self.send_json(400, {"error": "bad request"})
+                return
+            self.send_json(*(s.save_look(body) if self.path == "/api/looks" else s.delete_look(body)))
         elif self.path == "/api/reveal":
             try:
                 body = json.loads(raw_body)
