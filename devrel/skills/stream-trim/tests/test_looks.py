@@ -74,6 +74,20 @@ class LooksTest(unittest.TestCase):
         self.assertIn("jost-white", got["looks"])
         self.assertIn("caption-looks.json", got["error"])
 
+    def test_personal_bad_entries_named(self):
+        # Hand-edited looks with missing fields or a built-in's id are left out, and named.
+        with open(looks.personal_path(), "w") as f:
+            json.dump({"looks": {"good": mine(), "no-text": {k: v for k, v in mine().items() if k != "text"},
+                                 "jost-white": mine(), "gone-font": mine(font={"name": "X", "file": "X.ttf"})}}, f)
+        got = looks.load(self.ryan, FONTS)
+        self.assertIn("good", got["looks"])
+        self.assertNotIn("no-text", got["looks"])
+        self.assertEqual(got["looks"]["jost-white"]["builtin"], True)
+        # A font that isn't installed still loads; rendering says the font is missing.
+        self.assertIn("gone-font", got["looks"])
+        self.assertIn("no-text", got["error"])
+        self.assertIn("jost-white", got["error"])
+
     def test_reuse_builtin_refused(self):
         for key in ("jost-white", "profile"):
             with self.assertRaises(looks.LookError) as e:

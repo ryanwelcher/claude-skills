@@ -51,8 +51,10 @@ def installed(file, font_list):
     return any(f["file"] == file for f in font_list)
 
 
-def validate(look, font_list):
-    """A cleaned copy of the look, or LookError (400)."""
+def validate(look, font_list, check_font=True):
+    """A cleaned copy of the look, or LookError (400). check_font=False skips
+    the installed check (a saved look whose font was since removed still loads;
+    rendering then says the font is missing)."""
     if not isinstance(look, dict):
         raise LookError("a look must be an object")
     label = look.get("label")
@@ -61,7 +63,7 @@ def validate(look, font_list):
     font = look.get("font")
     if not isinstance(font, dict) or not all(isinstance(font.get(k), str) and font[k] for k in ("name", "file")):
         raise LookError('font must be {"name", "file"}')
-    if not installed(font["file"], font_list):
+    if check_font and not installed(font["file"], font_list):
         raise LookError(f"{font['file']} isn't an installed static font")
     size = look.get("size")
     if isinstance(size, bool) or not isinstance(size, int) or not 80 <= size <= 180:
@@ -111,9 +113,17 @@ def load(profile, font_list):
     looks["profile"] = {**{k: white[k] for k in SETTINGS}, "font": dict(profile["caption_font"]),
                         "label": f"Profile default ({profile['caption_font']['name']})", "builtin": True}
     personal, error = _personal()
+    skipped = []
     for key, look in personal.items():
-        if key not in looks and isinstance(look, dict):
-            looks[key] = {**look, "builtin": False}
+        if key in looks:
+            skipped.append(f"{key} (a built-in look has that name)")
+            continue
+        try:
+            looks[key] = {**validate(look, font_list, check_font=False), "builtin": False}
+        except LookError as e:
+            skipped.append(f"{key} ({e})")
+    if skipped and not error:
+        error = f"{personal_path()}: left out " + "; ".join(skipped)
     default = profile.get("caption_look")
     return {"looks": looks, "default": default if default in looks else "profile", "error": error}
 

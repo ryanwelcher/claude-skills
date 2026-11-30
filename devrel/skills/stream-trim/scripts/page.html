@@ -430,6 +430,7 @@ async function loadShorts() {
     const outside = SH.candidates.filter((c) => !insideEdit({ start: secs(c.start), end: secs(c.end) })).length;
     $('shorts-note').textContent = 'Tick a short to add it to To render. Click a row to edit it on the right. "Not this one" puts it away; you can restore it.'
       + (outside ? ` ${outside === 1 ? '1 short sits' : outside + ' shorts sit'} outside your trim, flagged; they're still fine to pick.` : '');
+    if (SH.looks_error) $('shorts-note').textContent += ' Caption looks: ' + SH.looks_error;
     drawSkipped();
     drawCards();
     for (const k of Object.values(cards)) drawTimes(k);

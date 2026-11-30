@@ -62,6 +62,8 @@ class PageTest(unittest.TestCase):
             self.assertIn(ref, page)
         # The panel's image and video set display, so hidden needs its own rule to win.
         self.assertIn("#looks-panel [hidden] { display: none; }", page)
+        # A personal looks file that can't be read says so on the page.
+        self.assertIn("SH.looks_error", page)
         # No blocking dialogs: they stop browser automation.
         self.assertNotIn("confirm(", page)
 
