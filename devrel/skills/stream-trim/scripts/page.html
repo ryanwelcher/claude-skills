@@ -113,6 +113,15 @@
   #streams-table .file { color: var(--muted); font-size: 12px; }
   #shorts-bar { background: var(--panel); border-radius: 8px; padding: 10px 14px; margin: 12px 0 14px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
   #shorts-bar #reveal-shorts { margin-left: auto; }
+  .card select, #looks-panel select, #looks-panel input[type="text"] { font: 14px -apple-system, system-ui, sans-serif; background: var(--bg); color: var(--text); border: 1px solid #34314a; border-radius: 6px; padding: 4px 8px; }
+  .card .look-box { display: block; margin-bottom: 8px; }
+  #looks-panel .body { display: flex; gap: 20px; align-items: flex-start; }
+  #looks-panel img, #looks-panel video { width: 270px; border-radius: 6px; background: var(--bg); display: block; margin-bottom: 8px; }
+  #looks-panel .lk-controls { display: grid; grid-template-columns: max-content 1fr; gap: 8px 12px; align-items: center; }
+  #looks-panel .lk-controls .full { grid-column: 1 / -1; }
+  #looks-panel input[type="color"] { width: 48px; height: 30px; border: 0; background: none; padding: 0; }
+  #looks-panel #lk-font { max-width: 320px; }
+  #looks-panel [hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -150,7 +159,30 @@
   <section id="shorts-view" hidden>
     <div id="finding" hidden></div>
     <div id="shorts-note" class="note"></div>
-    <div id="shorts-bar"><button id="render-shorts" disabled>Render</button><progress id="shorts-progress" max="100" hidden></progress><span id="shorts-status" class="note"></span><button id="reveal-shorts" class="secondary">Open shorts folder</button></div>
+    <div id="shorts-bar"><button id="render-shorts" disabled>Render</button><progress id="shorts-progress" max="100" hidden></progress><span id="shorts-status" class="note"></span><button id="open-looks" class="secondary" hidden>Caption looks</button><button id="reveal-shorts" class="secondary">Open shorts folder</button></div>
+    <div id="looks-panel" class="card" hidden>
+      <div class="head"><b>Caption looks</b> <span class="note" id="lk-for"></span>
+        <span class="acts"><button id="lk-close" class="secondary">Close</button></span></div>
+      <div class="note">Make a look for your captions. The preview uses the real caption renderer, so this is what renders.</div>
+      <div class="body">
+        <div>
+          <img id="lk-still" alt="">
+          <video id="lk-video" controls playsinline hidden></video>
+          <button id="lk-play" title="A quick 540x960 draft with this look, to see the highlight move">Play</button>
+        </div>
+        <div class="lk-controls">
+          <span>Start from</span> <select id="lk-from"></select>
+          <span>Font</span> <select id="lk-font"></select>
+          <span>Text</span> <input type="color" id="lk-text">
+          <span>Glow</span> <input type="color" id="lk-glow">
+          <span>Highlight</span> <span><input type="color" id="lk-hl"> <label><input type="checkbox" id="lk-nohl"> No highlight</label></span>
+          <span>Size</span> <span><input type="range" id="lk-size" min="80" max="180" step="2"> <b id="lk-size-v"></b></span>
+          <span>Name</span> <input type="text" id="lk-name" placeholder="My look">
+          <span class="full"><button id="lk-save">Save as look</button> <button id="lk-use">Use on this short</button> <button id="lk-delete" class="secondary" hidden>Delete this look</button></span>
+          <span class="full note" id="lk-state"></span>
+        </div>
+      </div>
+    </div>
     <div id="cards">
       <aside id="short-list" aria-label="Shorts">
         <section class="sec" id="sec-pick" hidden><h2>To render <span class="count"></span></h2><div class="list"></div></section>
@@ -391,6 +423,7 @@ async function loadShorts() {
   drawFinding(SH.finding);
   // No shortlist yet: the panel above says why, so no greyed-out button.
   $('render-shorts').hidden = !SH.candidates;
+  $('open-looks').hidden = !SH.candidates;
   if (!SH.candidates) {
     $('shorts-note').textContent = SH.error ? "Claude is still writing the shortlist (" + SH.error + ")." : '';
   } else {
@@ -448,7 +481,7 @@ function drawCards() {
     const pan = layoutOf(layout);
     const sugg = Object.entries(c.suggested_fixes || {});
     // Suggested fixes start ticked: easier to untick a wrong one than to miss a right one.
-    const k = cards[c.n] = { c, start: secs(c.start), end: secs(c.end), layout,
+    const k = cards[c.n] = { c, start: secs(c.start), end: secs(c.end), layout, look: lookOr(c.caption_look),
       pan_x: c.pan_x ?? (pan && pan.pan ? pan.x : null), panMoved: c.pan_x != null, accepted: Object.fromEntries(sugg) };
     // A short that's been rendered opens as it was rendered, so "changed since render" means a real change.
     const r = SH.rendered && SH.rendered[c.n];
@@ -456,6 +489,7 @@ function drawCards() {
     if (r) {
       k.start = secs(r.start); k.end = secs(r.end);
       if (r.layout && SH.layouts[r.layout]) k.layout = r.layout;
+      if (r.caption_look) k.look = lookOr(r.caption_look);
       if (r.pan_x != null) { k.pan_x = r.pan_x; k.panMoved = true; }
       const fx = r.fixes || {};
       k.accepted = Object.fromEntries(sugg.filter(([h, m]) => fx[h] === m));
@@ -492,6 +526,7 @@ function drawCards() {
         </div>
         <div>
           <div class="layouts" role="group" aria-label="Layout"></div>
+          <label class="note look-box">Captions <select class="look" aria-label="Captions"></select></label>
           <div class="pan-box"></div>
           <div class="note">Captions</div><pre class="cap">Loading...</pre>
           ${sugg.length ? '<div class="note">Suggested fixes (untick any that are wrong)</div>' + sugg.map(([h, m], i) =>
@@ -510,6 +545,8 @@ function drawCards() {
       drawTimes(k); refresh(c.n, true);
     }));
     drawLayout(k);
+    drawLook(k);
+    el.querySelector('.look').addEventListener('change', (e) => { k.look = e.target.value; placeCards(); stillFor(k); });
     el.querySelectorAll('.sugg').forEach((box) => box.addEventListener('change', () => {
       const [h, m] = sugg[box.dataset.i];
       if (box.checked) k.accepted[h] = m; else delete k.accepted[h];
@@ -554,7 +591,166 @@ function fixesOf(k) {
   return out;
 }
 
-function body(k) { return { n: k.c.n, file: k.c.file, start: k.start, end: k.end, layout: k.layout, pan_x: k.panMoved ? k.pan_x : null, fixes: fixesOf(k) }; }
+function body(k) { return { n: k.c.n, file: k.c.file, start: k.start, end: k.end, layout: k.layout, pan_x: k.panMoved ? k.pan_x : null, fixes: fixesOf(k), caption_look: k.look }; }
+
+// ---- Caption looks ----
+
+function lookOr(id) { return id && SH.looks && SH.looks[id] ? id : SH.default_look; }
+
+function drawLook(k) {
+  const sel = k.el.querySelector('.look');
+  sel.innerHTML = Object.entries(SH.looks || {}).map(([id, l]) =>
+    `<option value="${escapeHtml(id)}" ${id === k.look ? 'selected' : ''}>${escapeHtml(l.label || id)}</option>`).join('');
+}
+
+function lookKey(l) { return l ? JSON.stringify([l.font && l.font.name, l.font && l.font.file, l.size, l.text, l.glow, l.highlight || null]) : ''; }
+
+// The editor's still shows the layout only, so the crop slider stays quick. Picking a look shows
+// a still with captions in it until the next crop or layout change brings the plain one back.
+function stillFor(k) {
+  dropDraft(k);
+  if (k.end <= k.start) return;
+  const want = JSON.stringify(body(k));
+  queue = queue.then(async () => {
+    const [code, r] = await post('/api/shorts/still', JSON.parse(want));
+    if (JSON.stringify(body(k)) !== want) return;
+    if (code === 200) { k.el.querySelector('.pv').src = r.url; k.el.querySelector('.state').textContent = ''; }
+    else k.el.querySelector('.state').textContent = r.error;
+  }).catch(() => {});
+}
+
+let LK = null;      // the builder: { n, look, from, dirty, overwrite, busy, again }
+let FONTS = null;
+
+function hexOf(v) { return String(v || '#FFFFFF').toUpperCase(); }
+
+async function openLooks() {
+  const n = selected != null && cards[selected] ? selected : Number(Object.keys(cards)[0]);
+  if (!cards[n]) return;
+  $('looks-panel').hidden = false;
+  $('lk-for').textContent = 'previewing on short ' + String(n).padStart(2, '0');
+  if (!FONTS) {
+    try { FONTS = await (await fetch('/api/fonts')).json(); } catch (e) { FONTS = []; }
+  }
+  LK = { n, from: cards[n].look, look: null, dirty: false, overwrite: null, busy: false, again: false };
+  startFrom(LK.from);
+}
+
+function startFrom(id) {
+  const l = SH.looks[id] || SH.looks[SH.default_look];
+  LK.from = id; LK.dirty = false; LK.overwrite = null;
+  LK.look = { font: { ...l.font }, size: l.size, text: l.text, glow: l.glow, highlight: l.highlight || null };
+  $('lk-name').value = SH.looks[id] && !SH.looks[id].builtin ? SH.looks[id].label : '';
+  drawLooksPanel();
+  lookStill();
+}
+
+function drawLooksPanel() {
+  const L = LK.look;
+  $('lk-from').innerHTML = Object.entries(SH.looks).map(([id, l]) =>
+    `<option value="${escapeHtml(id)}" ${id === LK.from ? 'selected' : ''}>${escapeHtml(l.label || id)}${l.builtin ? '' : ' (yours)'}</option>`).join('');
+  const fonts = FONTS.some((f) => f.file === L.font.file && f.name === L.font.name) ? FONTS : [L.font, ...FONTS];
+  $('lk-font').innerHTML = fonts.map((f, i) =>
+    `<option value="${i}" ${f.file === L.font.file && f.name === L.font.name ? 'selected' : ''}>${escapeHtml(f.name)}</option>`).join('');
+  $('lk-font').dataset.fonts = JSON.stringify(fonts.map((f) => ({ name: f.name, file: f.file })));
+  $('lk-text').value = L.text.toLowerCase();
+  $('lk-glow').value = L.glow.toLowerCase();
+  $('lk-nohl').checked = !L.highlight;
+  $('lk-hl').value = (L.highlight || '#FFD400').toLowerCase();
+  $('lk-hl').disabled = !L.highlight;
+  $('lk-size').value = L.size; $('lk-size-v').textContent = L.size;
+  $('lk-delete').hidden = !(SH.looks[LK.from] && !SH.looks[LK.from].builtin);
+}
+
+function readLooksPanel() {
+  const fonts = JSON.parse($('lk-font').dataset.fonts || '[]');
+  LK.look = { font: fonts[Number($('lk-font').value)] || LK.look.font, size: Number($('lk-size').value),
+    text: hexOf($('lk-text').value), glow: hexOf($('lk-glow').value),
+    highlight: $('lk-nohl').checked ? null : hexOf($('lk-hl').value) };
+  $('lk-hl').disabled = $('lk-nohl').checked;
+  $('lk-size-v').textContent = LK.look.size;
+  LK.dirty = true; LK.overwrite = null;
+  clearTimeout(LK.timer); LK.timer = setTimeout(lookStill, 500);
+}
+
+// One still at a time; while one renders, only the newest change waits.
+async function lookStill() {
+  if (!LK) return;
+  if (LK.busy) { LK.again = true; return; }
+  const k = cards[LK.n];
+  if (!k || k.end <= k.start) return;
+  LK.busy = true; LK.again = false;
+  $('lk-state').textContent = 'Drawing the preview...';
+  const [code, r] = await post('/api/shorts/still', { ...body(k), look: LK.look });
+  LK.busy = false;
+  if (code === 200) { $('lk-video').hidden = true; $('lk-still').hidden = false; $('lk-still').src = r.url; $('lk-state').textContent = ''; }
+  else $('lk-state').textContent = r.error;
+  if (LK.again) lookStill();
+}
+
+async function lookPlay() {
+  const k = cards[LK.n];
+  const btn = $('lk-play');
+  btn.disabled = true; btn.textContent = 'Making draft...';
+  const [code, r] = await post('/api/shorts/draft', { ...body(k), look: LK.look });
+  btn.disabled = false; btn.textContent = 'Play';
+  k.draft = null;  // the short's own draft file now has this look in it
+  if (code !== 200) { $('lk-state').textContent = r.error; return; }
+  const v = $('lk-video');
+  v.src = r.url; v.hidden = false; $('lk-still').hidden = true;
+  v.play().catch(() => {});
+}
+
+function lookId(name) { return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''); }
+
+function looksChanged(looks) {
+  SH.looks = looks;
+  for (const k of Object.values(cards)) { k.look = lookOr(k.look); drawLook(k); }
+  placeCards();
+}
+
+async function saveLook() {
+  const name = $('lk-name').value.trim();
+  const id = lookId(name);
+  if (!id) { $('lk-state').textContent = 'Give the look a name first.'; return; }
+  const [code, r] = await post('/api/looks', { id, look: { ...LK.look, label: name }, overwrite: LK.overwrite === id });
+  if (code === 409 && SH.looks[id] && !SH.looks[id].builtin && LK.overwrite !== id) {
+    LK.overwrite = id;
+    $('lk-state').textContent = 'That name is taken. Save again to overwrite it.';
+    return;
+  }
+  if (code !== 200) { $('lk-state').textContent = r.error; return; }
+  looksChanged(r.looks);
+  LK.from = id; LK.dirty = false; LK.overwrite = null;
+  drawLooksPanel();
+  $('lk-state').textContent = `Saved as ${name}.`;
+}
+
+async function deleteLook() {
+  const id = LK.from;
+  const [code, r] = await post('/api/looks/delete', { id });
+  if (code !== 200) { $('lk-state').textContent = r.error; return; }
+  looksChanged(r.looks);
+  startFrom(SH.default_look);
+  $('lk-state').textContent = 'Deleted.';
+}
+
+function useLook() {
+  if (LK.dirty) { $('lk-state').textContent = 'Save it as a look first, then use it.'; return; }
+  const k = cards[LK.n];
+  k.look = LK.from;
+  drawLook(k); placeCards(); stillFor(k);
+  $('lk-state').textContent = `Short ${String(LK.n).padStart(2, '0')} now uses ${SH.looks[LK.from].label}.`;
+}
+
+$('open-looks').addEventListener('click', (e) => { e.currentTarget.blur(); openLooks(); });
+$('lk-close').addEventListener('click', () => { $('looks-panel').hidden = true; LK = null; });
+$('lk-from').addEventListener('change', (e) => startFrom(e.target.value));
+for (const id of ['lk-font', 'lk-text', 'lk-glow', 'lk-hl', 'lk-nohl', 'lk-size']) $(id).addEventListener('input', readLooksPanel);
+$('lk-play').addEventListener('click', (e) => { e.currentTarget.blur(); lookPlay(); });
+$('lk-save').addEventListener('click', (e) => { e.currentTarget.blur(); saveLook(); });
+$('lk-delete').addEventListener('click', (e) => { e.currentTarget.blur(); deleteLook(); });
+$('lk-use').addEventListener('click', (e) => { e.currentTarget.blur(); useLook(); });
 
 async function post(url, data) {
   const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
@@ -632,7 +828,10 @@ function changedSince(k, r) {
   return Math.abs(secs(r.start) - k.start) > 0.005 || Math.abs(secs(r.end) - k.end) > 0.005
     || (r.layout || SH.default_layout) !== k.layout
     || (r.pan_x ?? null) !== (k.panMoved ? k.pan_x : null)
-    || fixesKey(r.fixes) !== fixesKey(fixesOf(k));
+    || fixesKey(r.fixes) !== fixesKey(fixesOf(k))
+    || (r.caption_look || SH.default_look) !== k.look
+    // An edited look changes shorts already rendered with it.
+    || (!!r.look && !!SH.looks[k.look] && lookKey(r.look) !== lookKey(SH.looks[k.look]));
 }
 
 function stateOf(k) {

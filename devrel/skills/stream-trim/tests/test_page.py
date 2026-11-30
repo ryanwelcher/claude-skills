@@ -55,6 +55,15 @@ class PageTest(unittest.TestCase):
         # (a rendered short reopens with the fixes it was rendered with)
         self.assertIn('class="sugg" data-i="${i}" ${h in k.accepted ? \'checked\' : \'\'}', page)
         self.assertIn("accepted: Object.fromEntries(sugg)", page)
+        # Caption looks: a switch per short and the builder.
+        for ref in ('class="look"', 'aria-label="Captions"', "caption_look: k.look", "/api/shorts/still",
+                    'id="open-looks"', "Caption looks", 'id="looks-panel"', "/api/looks", "/api/fonts",
+                    'type="color"', "No highlight", "Save as look", "Use on this short", "/api/looks/delete"):
+            self.assertIn(ref, page)
+        # The panel's image and video set display, so hidden needs its own rule to win.
+        self.assertIn("#looks-panel [hidden] { display: none; }", page)
+        # No blocking dialogs: they stop browser automation.
+        self.assertNotIn("confirm(", page)
 
 
 if __name__ == "__main__":
