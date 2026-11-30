@@ -170,7 +170,8 @@ for g, group in enumerate(groups):
         # Each word turns the highlight colour (letters and outline) while
         # it's spoken. Times are ms from the event's start.
         def lit(w):
-            a = min(ms, max(0, int(round((w[0] - g_start) * 1000))))
+            # Never 0: libass reads \t(0,0,...) as a fade over the whole event.
+            a = min(ms, max(1, int(round((w[0] - g_start) * 1000))))
             b = min(ms, max(a, int(round((w[1] - g_start) * 1000))))
             return ("{\\1c%s&\\3c%s&\\t(%d,%d,\\1c%s&\\3c%s&)\\t(%d,%d,\\1c%s&\\3c%s&)}%s"
                     % (TEXT, TEXT, a, a, HIGHLIGHT, HIGHLIGHT, b, b, TEXT, TEXT, esc(w[2]).upper()))

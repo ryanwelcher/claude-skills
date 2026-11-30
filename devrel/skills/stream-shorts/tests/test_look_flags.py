@@ -57,6 +57,18 @@ class LookFlagsTest(unittest.TestCase):
         self.assertNotIn("-map [a]", ff[0])
         self.assertIn("Style: Face,Inter Bold,101,", self.captions_of(r.stdout))
 
+    def test_first_word_lit_by_libass(self):
+        # A real libass frame 0.3 s into a group whose first word is being spoken.
+        captions = os.path.join(os.path.dirname(RENDER), "make-captions.py")
+        ass = os.path.join(self.tmp.name, "lit.ass")
+        look = {**LOOK, "font": {"name": "Jost SemiBold", "file": "Jost-SemiBold.ttf"}, "highlight": "#FF0000"}
+        subprocess.run([sys.executable, captions, "--look", json.dumps(look), self.words, "1.0", "3.0", ass], check=True)
+        raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=1080x1920:d=1",
+                              "-vf", f"ass={ass}", "-ss", "0.3", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                             capture_output=True, check=True).stdout
+        red = sum(1 for i in range(0, len(raw), 3) if raw[i] > 200 and raw[i + 1] < 60 and raw[i + 2] < 60)
+        self.assertGreater(red, 500)
+
     def test_font_missing(self):
         look = {**LOOK, "font": {"name": "Nope Bold", "file": "Nope-Bold.ttf"}}
         r = self.dry("--look", json.dumps(look))

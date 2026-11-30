@@ -62,7 +62,10 @@ class CaptionLooksTest(unittest.TestCase):
         face = self.face_lines(ass)[0]
         self.assertEqual(face.count("\\t(") - 2, 6)  # two whips, then two changes per word
         self.assertEqual(face.count("\\1c&H0000FF00&\\3c&H0000FF00&"), 3)
-        self.assertIn("\\t(0,0,\\1c&H0000FF00&\\3c&H0000FF00&)", face)      # HELLO starts the event
+        # libass reads \t(0,0,...) as "fade over the whole event", so a word that starts the
+        # event switches at 1 ms instead.
+        self.assertNotIn("\\t(0,0,", face)
+        self.assertIn("\\t(1,1,\\1c&H0000FF00&\\3c&H0000FF00&)", face)      # HELLO starts the event
         self.assertIn("\\t(400,400,\\1c&H00FFFFFF&\\3c&H00FFFFFF&)", face)  # and ends 400 ms later
         self.assertIn("\\t(500,500,\\1c&H0000FF00&", face)                  # WORLD at 1.5 s
         glow = [l for l in ass.splitlines() if l.startswith("Dialogue: 0,")][0]
