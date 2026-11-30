@@ -67,6 +67,9 @@ class PageTest(unittest.TestCase):
         # Caption looks only: /#looks opens the Shorts tab with the builder open.
         self.assertIn("location.hash === '#looks'", page)
         self.assertIn("openLooksOnLoad", page)
+        # Make the look in the builder the profile's default.
+        for ref in ('id="lk-default"', "Make this my default", "/api/looks/default"):
+            self.assertIn(ref, page)
         # No blocking dialogs: they stop browser automation.
         self.assertNotIn("confirm(", page)
 

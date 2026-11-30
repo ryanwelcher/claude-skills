@@ -178,7 +178,7 @@
           <span>Highlight</span> <span><input type="color" id="lk-hl"> <label><input type="checkbox" id="lk-nohl"> No highlight</label></span>
           <span>Size</span> <span><input type="range" id="lk-size" min="80" max="180" step="2"> <b id="lk-size-v"></b></span>
           <span>Name</span> <input type="text" id="lk-name" placeholder="My look">
-          <span class="full"><button id="lk-save">Save as look</button> <button id="lk-use">Use on this short</button> <button id="lk-delete" class="secondary" hidden>Delete this look</button></span>
+          <span class="full"><button id="lk-save">Save as look</button> <button id="lk-use">Use on this short</button> <button id="lk-default" class="secondary">Make this my default</button> <button id="lk-delete" class="secondary" hidden>Delete this look</button></span>
           <span class="full note" id="lk-state"></span>
         </div>
       </div>
@@ -665,6 +665,9 @@ function drawLooksPanel() {
   $('lk-hl').disabled = !L.highlight;
   $('lk-size').value = L.size; $('lk-size-v').textContent = L.size;
   $('lk-delete').hidden = !(SH.looks[LK.from] && !SH.looks[LK.from].builtin);
+  const isDefault = LK.from === SH.default_look && !LK.dirty;
+  $('lk-default').disabled = isDefault;
+  $('lk-default').textContent = isDefault ? 'Your default' : 'Make this my default';
 }
 
 function readLooksPanel() {
@@ -675,6 +678,7 @@ function readLooksPanel() {
   $('lk-hl').disabled = $('lk-nohl').checked;
   $('lk-size-v').textContent = LK.look.size;
   LK.dirty = true; LK.overwrite = null;
+  $('lk-default').disabled = false; $('lk-default').textContent = 'Make this my default';
   clearTimeout(LK.timer); LK.timer = setTimeout(lookStill, 500);
 }
 
@@ -747,6 +751,22 @@ function useLook() {
   $('lk-state').textContent = `Short ${String(LK.n).padStart(2, '0')} now uses ${SH.looks[LK.from].label}.`;
 }
 
+// The profile's default look: new shorts start in it.
+async function defaultLook() {
+  if (LK.dirty) { $('lk-state').textContent = 'Save it as a look first, then make it your default.'; return; }
+  const [code, r] = await post('/api/looks/default', { id: LK.from });
+  if (code !== 200) { $('lk-state').textContent = r.error; return; }
+  // Shorts still on the old default and not rendered yet follow it; rendered ones keep theirs.
+  const old = SH.default_look;
+  SH.default_look = r.default;
+  for (const [n, k] of Object.entries(cards)) {
+    if (k.look === old && !(SH.rendered && SH.rendered[n])) { k.look = r.default; stillFor(k); }
+  }
+  looksChanged(r.looks);
+  drawLooksPanel();
+  $('lk-state').textContent = `${SH.looks[r.default].label} is now your default. Shorts not rendered yet use it too; rendered ones keep their look.`;
+}
+
 $('open-looks').addEventListener('click', (e) => { e.currentTarget.blur(); openLooks(); });
 $('lk-close').addEventListener('click', () => { $('looks-panel').hidden = true; LK = null; });
 $('lk-from').addEventListener('change', (e) => startFrom(e.target.value));
@@ -755,6 +775,7 @@ $('lk-play').addEventListener('click', (e) => { e.currentTarget.blur(); lookPlay
 $('lk-save').addEventListener('click', (e) => { e.currentTarget.blur(); saveLook(); });
 $('lk-delete').addEventListener('click', (e) => { e.currentTarget.blur(); deleteLook(); });
 $('lk-use').addEventListener('click', (e) => { e.currentTarget.blur(); useLook(); });
+$('lk-default').addEventListener('click', (e) => { e.currentTarget.blur(); defaultLook(); });
 
 async function post(url, data) {
   const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });

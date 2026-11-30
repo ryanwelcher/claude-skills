@@ -609,6 +609,22 @@ class TrimServer(ThreadingHTTPServer):
             return e.code, {"error": str(e)}
         return 200, self.looks_state()
 
+    def set_default_look(self, body):
+        """Make a look the profile's default for new shorts ("profile" takes the key out)."""
+        look_id = body.get("id") if isinstance(body, dict) else None
+        if not isinstance(look_id, str) or look_id not in self.looks_state()["looks"]:
+            return 404, {"error": f"{look_id} isn't a caption look"}
+        value = None if look_id == "profile" else look_id
+        try:
+            profiles.set_caption_look(self.profile["name"], value)
+        except (profiles.ProfileError, OSError, ValueError) as e:
+            return 409, {"error": f"couldn't change the profile: {e}"}
+        if value is None:
+            self.profile.pop("caption_look", None)
+        else:
+            self.profile["caption_look"] = value
+        return 200, self.looks_state()
+
     def still_time(self, clip, words):
         """The middle of the word nearest the clip's middle (transcript clock),
         so a highlighted word shows; the clip's middle when there are no words."""
@@ -993,13 +1009,14 @@ class Handler(BaseHTTPRequestHandler):
                 return
             fn = {"/api/thumbs": s.post_thumbs, "/api/thumb": s.thumb_action, "/api/thumbs/done": s.thumbs_done}
             self.send_json(*fn[self.path](body))
-        elif self.path in ("/api/looks", "/api/looks/delete"):
+        elif self.path in ("/api/looks", "/api/looks/delete", "/api/looks/default"):
             try:
                 body = json.loads(raw_body)
             except ValueError:
                 self.send_json(400, {"error": "bad request"})
                 return
-            self.send_json(*(s.save_look(body) if self.path == "/api/looks" else s.delete_look(body)))
+            fn = {"/api/looks": s.save_look, "/api/looks/delete": s.delete_look, "/api/looks/default": s.set_default_look}
+            self.send_json(*fn[self.path](body))
         elif self.path == "/api/reveal":
             try:
                 body = json.loads(raw_body)

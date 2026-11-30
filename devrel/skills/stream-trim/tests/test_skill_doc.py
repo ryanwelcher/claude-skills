@@ -27,7 +27,9 @@ class SkillDocTest(unittest.TestCase):
 
     def test_caption_looks(self):
         self.assertIn("Caption looks", self.step(7))
-        self.assertIn("caption_look", self.doc[self.doc.index("## First-run setup"):])
+        self.assertIn("caption_look", self.doc[self.doc.index("## Notes"):])
+        self.assertIn("Make this my default", self.step(7))
+        self.assertIn("Make this my default", self.doc[self.doc.index("## First-run setup"):])
 
     def test_caption_looks_only_entry(self):
         entry = self.doc[self.doc.index("**Caption looks only**"):]

@@ -578,6 +578,20 @@ class ServerTest(unittest.TestCase):
         self.assertNotIn("mine", json.loads(self.get("/api/looks")[2])["looks"])
         self.assertEqual(self.post("/api/looks/delete", {"id": "jost-white"})[0], 404)
 
+    def test_set_default_look(self):
+        with mock.patch.object(profiles, "set_caption_look") as write:
+            code, body = self.post("/api/looks/default", {"id": "jost-yellow"})
+            self.assertEqual(code, 200)
+            write.assert_called_once_with("ryan-obs", "jost-yellow")
+            self.assertEqual(body["default"], "jost-yellow")
+            self.assertEqual(self.shorts_state()["default_look"], "jost-yellow")
+            # "profile" is the profile's own default: the key comes out.
+            self.assertEqual(self.post("/api/looks/default", {"id": "profile"})[0], 200)
+            write.assert_called_with("ryan-obs", None)
+            self.assertEqual(self.shorts_state()["default_look"], "profile")
+            self.assertEqual(self.post("/api/looks/default", {"id": "nope"})[0], 404)
+            self.assertEqual(write.call_count, 2)
+
     def test_fonts_endpoint(self):
         self.assertEqual(json.loads(self.get("/api/fonts")[2]), FONTS)
 

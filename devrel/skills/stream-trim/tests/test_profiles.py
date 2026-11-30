@@ -84,6 +84,30 @@ class ProfilesTest(unittest.TestCase):
             with self.assertRaises(profiles.ProfileError, msg=bad):
                 profiles.load("test-two")
 
+    def test_set_caption_look_keeps_the_file(self):
+        # Ryan's profile is hand-formatted in the repo: only the one line may change.
+        text = json.dumps(two_track(), indent=2).replace(
+            '"caption_font": {\n    "name": "Jost SemiBold",\n    "file": "Jost-SemiBold.ttf"\n  }',
+            '"caption_font": {"name": "Jost SemiBold", "file": "Jost-SemiBold.ttf"}')
+        path = self.write(two_track(), text)
+        profiles.set_caption_look("test-two", "jost-yellow")
+        with open(path) as f:
+            got = f.read()
+        self.assertEqual(got, text.replace('  "caption_font"', '  "caption_look": "jost-yellow",\n  "caption_font"'))
+        self.assertEqual(profiles.load("test-two")["caption_look"], "jost-yellow")
+        profiles.set_caption_look("test-two", "mine")
+        self.assertEqual(profiles.load("test-two")["caption_look"], "mine")
+        profiles.set_caption_look("test-two", None)  # back to the profile default
+        with open(path) as f:
+            self.assertEqual(f.read(), text)
+
+    def test_set_caption_look_one_line_file(self):
+        path = self.write(two_track())
+        profiles.set_caption_look("test-two", "jost-yellow")
+        self.assertEqual(profiles.load("test-two")["caption_look"], "jost-yellow")
+        profiles.set_caption_look("test-two", None)
+        self.assertNotIn("caption_look", profiles.load("test-two"))
+
     def test_no_default(self):
         with self.assertRaises(profiles.NoDefault):
             profiles.load()

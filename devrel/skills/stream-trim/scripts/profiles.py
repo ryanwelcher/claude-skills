@@ -17,6 +17,7 @@ default; with no such file there is no default.
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -144,6 +145,49 @@ def load(name=None):
     layouts = p.get("layouts")
     p["layouts_path"] = os.path.normpath(os.path.join(where, layouts)) if layouts else None
     return p
+
+
+def set_caption_look(name, look_id):
+    """Set the profile's "caption_look" (None takes it out) and save the file.
+    Edits the one line where it can, so a hand-formatted profile keeps its
+    layout; otherwise rewrites the file. Raises ProfileError and leaves the
+    file as it was if the result wouldn't load."""
+    path = find(name)
+    with open(path) as f:
+        before = f.read()
+    line = re.compile(r'^([ \t]*)"caption_look"[ \t]*:[ \t]*"[^"\n]*"[ \t]*,[ \t]*\n', re.M)
+    if look_id is None:
+        text = line.sub("", before, count=1)
+    elif line.search(before):
+        text = line.sub(lambda m: f'{m.group(1)}"caption_look": {json.dumps(look_id)},\n', before, count=1)
+    else:
+        text = re.sub(r'^([ \t]*)"caption_font"',
+                      lambda m: f'{m.group(1)}"caption_look": {json.dumps(look_id)},\n{m.group(0)}',
+                      before, count=1, flags=re.M)
+    try:
+        data = json.loads(text)
+        ok = data.get("caption_look") == look_id
+    except ValueError:
+        ok = False
+    if not ok:
+        data = json.loads(before)
+        data.pop("caption_look", None)
+        if look_id is not None:
+            data["caption_look"] = look_id
+        text = json.dumps(data, indent=2) + "\n"
+    _write_text(path, text)
+    try:
+        load(name)
+    except ProfileError:
+        _write_text(path, before)
+        raise
+
+
+def _write_text(path, text):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        f.write(text)
+    os.replace(tmp, path)
 
 
 def roles(p):
