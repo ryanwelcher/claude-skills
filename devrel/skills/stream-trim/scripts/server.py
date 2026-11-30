@@ -697,8 +697,14 @@ class TrimServer(ThreadingHTTPServer):
             elif os.path.exists(local):
                 os.remove(local)
             manifest = os.path.join(self.work, "manifest.json")
+            # The look builder's stills and drafts get their own files (<stem>.look.*),
+            # so they never replace the ones the short's editor is showing.
+            work_clip = dict(clip)
+            if "look" in pick and pick["look"] is not None:
+                stem, ext = os.path.splitext(clip["file"])
+                work_clip["file"] = stem + ".look" + ext
             write_json(manifest, {"recording": self.raw, "words": words,
-                                  **shorts_view.profile_fields(self.profile), "clips": [clip]})
+                                  **shorts_view.profile_fields(self.profile), "clips": [work_clip]})
             r = subprocess.run([sys.executable, self.shorts_py, *args, manifest,
                                 str(shorts_view.number(clip))], env=self.shorts_env(),
                                capture_output=True, text=True, timeout=300)
@@ -843,6 +849,7 @@ class Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/shorts/preview/(\d+)\.jpg", path)
         d = re.fullmatch(r"/shorts/draft/(\d+)\.mp4", path)
         st = re.fullmatch(r"/shorts/still/(\d+)\.jpg", path)
+        tag = ".look" if "look=1" in self.path.partition("?")[2].split("&") else ""
         rf = re.fullmatch(r"/shorts/file/(\d+)\.mp4", path)
         if path == "/thumb":
             from urllib.parse import parse_qs, urlsplit
@@ -858,13 +865,13 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self.send_json(404, {"error": "no such rendered short"})
         elif d:
-            mp4 = s.preview_path(int(d.group(1)), ".draft.mp4")
+            mp4 = s.preview_path(int(d.group(1)), tag + ".draft.mp4")
             if mp4 and os.path.exists(mp4):
                 self.send_ranged(mp4)
             else:
                 self.send_json(404, {"error": "no such draft"})
         elif st:
-            jpg = s.preview_path(int(st.group(1)), ".still.jpg")
+            jpg = s.preview_path(int(st.group(1)), tag + ".still.jpg")
             if jpg:
                 self.send_file(jpg, "image/jpeg")
             else:
@@ -935,6 +942,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(*s.start_shorts(body.get("picks")))
                 return
             mode = "--" + self.path.rsplit("/", 1)[1]
+            builder = body.get("look") is not None
+            tag, q = (".look", "look=1&") if builder else ("", "")
             try:
                 clip, stdout = s.run_work(mode, body)
             except ValueError as e:
@@ -945,12 +954,12 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(200, {"text": text})
             elif mode == "--draft":
                 n = shorts_view.number(clip)
-                mtime = os.path.getmtime(s.preview_path(n, ".draft.mp4"))
-                self.send_json(200, {"url": f"/shorts/draft/{n}.mp4?v={mtime}"})
+                mtime = os.path.getmtime(s.preview_path(n, tag + ".draft.mp4"))
+                self.send_json(200, {"url": f"/shorts/draft/{n}.mp4?{q}v={mtime}"})
             elif mode == "--still":
                 n = shorts_view.number(clip)
-                mtime = os.path.getmtime(s.preview_path(n, ".still.jpg"))
-                self.send_json(200, {"url": f"/shorts/still/{n}.jpg?v={mtime}"})
+                mtime = os.path.getmtime(s.preview_path(n, tag + ".still.jpg"))
+                self.send_json(200, {"url": f"/shorts/still/{n}.jpg?{q}v={mtime}"})
             else:
                 n = shorts_view.number(clip)
                 mtime = os.path.getmtime(s.preview_path(n))

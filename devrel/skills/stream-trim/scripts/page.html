@@ -694,7 +694,6 @@ async function lookPlay() {
   btn.disabled = true; btn.textContent = 'Making draft...';
   const [code, r] = await post('/api/shorts/draft', { ...body(k), look: LK.look });
   btn.disabled = false; btn.textContent = 'Play';
-  k.draft = null;  // the short's own draft file now has this look in it
   if (code !== 200) { $('lk-state').textContent = r.error; return; }
   const v = $('lk-video');
   v.src = r.url; v.hidden = false; $('lk-still').hidden = true;

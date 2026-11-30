@@ -624,6 +624,26 @@ class ServerTest(unittest.TestCase):
         code, headers, data = self.get(body["url"])
         self.assertEqual((code, headers["Content-Type"], data), (200, "image/jpeg", b"STILL"))
 
+    def test_builder_files_separate(self):
+        # The builder's still and draft never overwrite the editor card's files for the same short.
+        self.write_candidates()
+        work = os.path.join(self.cache, "shorts-work")
+        code, body = self.post("/api/shorts/still", {"n": 1, "start": 20, "end": 30, "look": MINE})
+        self.assertEqual(code, 200, body)
+        self.assertIn("look=1", body["url"])
+        self.assertTrue(os.path.exists(os.path.join(work, "01-one.look.still.jpg")))
+        self.assertFalse(os.path.exists(os.path.join(work, "01-one.still.jpg")))
+        self.assertEqual(self.get(body["url"])[2], b"STILL")
+        code, body = self.post("/api/shorts/draft", {"n": 1, "start": 20, "end": 30, "look": MINE})
+        self.assertIn("look=1", body["url"])
+        self.assertTrue(os.path.exists(os.path.join(work, "01-one.look.draft.mp4")))
+        self.assertFalse(os.path.exists(os.path.join(work, "01-one.draft.mp4")))
+        self.assertEqual(self.get(body["url"])[2], b"DRAFTMP4")
+        # The card's own still still lands in its usual file.
+        code, body = self.post("/api/shorts/still", {"n": 1, "start": 20, "end": 30})
+        self.assertNotIn("look=1", body["url"])
+        self.assertTrue(os.path.exists(os.path.join(work, "01-one.still.jpg")))
+
     def test_still_without_words(self):
         self.write_candidates()
         self.assertEqual(self.post("/api/shorts/still", {"n": 1, "start": 20, "end": 30})[0], 200)
