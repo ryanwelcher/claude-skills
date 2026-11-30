@@ -388,6 +388,9 @@ $('tab-streams').addEventListener('click', (e) => { e.target.blur(); showView('s
 $('tab-trim').addEventListener('click', (e) => { e.target.blur(); showView('trim'); });
 $('tab-shorts').addEventListener('click', (e) => { e.target.blur(); showView('shorts'); });
 
+// Caption looks only (/#looks): the builder opens on the first short once the shorts load.
+let openLooksOnLoad = location.hash === '#looks';
+
 function enableShorts() { $('tab-shorts').disabled = false; }
 
 async function refreshEdit(switchView) {
@@ -435,6 +438,7 @@ async function loadShorts() {
     drawCards();
     for (const k of Object.values(cards)) drawTimes(k);
     placeCards();
+    if (openLooksOnLoad) { openLooksOnLoad = false; openLooks(); }
   }
   drawShortTitles();
   showShortsRender(SH.render);
@@ -1255,6 +1259,7 @@ async function attentionTick() {
 }
 setInterval(attentionTick, 1500);
 attentionTick();
+if (openLooksOnLoad) showView('shorts');
 </script>
 </body>
 </html>

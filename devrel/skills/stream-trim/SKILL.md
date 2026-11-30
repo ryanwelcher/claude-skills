@@ -1,6 +1,6 @@
 ---
 name: stream-trim
-description: "Trim a live-stream recording and export it without Premiere. Opens a local page on the raw OBS file with In and Out already set to the first and last words, applies the recording setup from a profile (Ryan's: drop Full Mix and Spotify, mic 9 frames earlier) and the Podcast Voice replacement, and renders <name>-final.mp4 in 4K to renders/ next to the recording, then shows a shortlist of shorts from inside the edit and renders the ones Ryan picks with the same audio. Use to trim, edit, export, or render a stream, to make shorts from the finished edit, or to skip Premiere for a stream."
+description: "Trim a live-stream recording and export it without Premiere. Opens a local page on the raw OBS file with In and Out already set to the first and last words, applies the recording setup from a profile (Ryan's: drop Full Mix and Spotify, mic 9 frames earlier) and the Podcast Voice replacement, and renders <name>-final.mp4 in 4K to renders/ next to the recording, then shows a shortlist of shorts from inside the edit and renders the ones Ryan picks with the same audio. Use to trim, edit, export, or render a stream, to make shorts from the finished edit, to skip Premiere for a stream, or to make or edit caption looks for shorts."
 allowed-tools: Bash(python3 *) Bash(bash *) Bash(ffmpeg *) Bash(ffprobe *) Bash(open *) Bash(curl *) Bash(mv *) Bash(rm *) Read Write Edit Skill
 ---
 
@@ -93,6 +93,8 @@ A **profile** describes a recording setup: which OBS tracks to keep and what eac
    curl -s http://127.0.0.1:<port>/api/render
    ```
    On `done`, give him the `output` path. On `error`, report `error` as-is. Leave the server running while he's still using the page. When he's done with the page and the shorts, stop the background server task.
+
+**Caption looks only**, when Ryan asks to make or change a caption look without trimming. The builder previews on a short, so the recording needs `shorts/candidates.json` or rendered shorts in `shorts/shorts.json` next to it. If he didn't name a recording, ask which one. If it has neither file, say so and offer the full run. Otherwise run the libass check from `stream-shorts` step 1 and the profile check in step 2 (`CLOUD_ONLY` matters here too: the previews read the raw). Start the page as in step 4 and open `http://127.0.0.1:<port>/#looks`: it opens the Shorts tab with the builder on the first short. If the server says there's no prepared cache, run step 3 first. Skip steps 5 to 10, and never delete `candidates.json` here.
 
 ## Thumbnails
 

@@ -64,6 +64,9 @@ class PageTest(unittest.TestCase):
         self.assertIn("#looks-panel [hidden] { display: none; }", page)
         # A personal looks file that can't be read says so on the page.
         self.assertIn("SH.looks_error", page)
+        # Caption looks only: /#looks opens the Shorts tab with the builder open.
+        self.assertIn("location.hash === '#looks'", page)
+        self.assertIn("openLooksOnLoad", page)
         # No blocking dialogs: they stop browser automation.
         self.assertNotIn("confirm(", page)
 

@@ -29,6 +29,13 @@ class SkillDocTest(unittest.TestCase):
         self.assertIn("Caption looks", self.step(7))
         self.assertIn("caption_look", self.doc[self.doc.index("## First-run setup"):])
 
+    def test_caption_looks_only_entry(self):
+        entry = self.doc[self.doc.index("**Caption looks only**"):]
+        entry = entry[:entry.index("\n\n")]
+        self.assertIn("/#looks", entry)
+        self.assertIn("shorts/shorts.json", entry)
+        self.assertIn("make or edit caption looks", self.doc[:self.doc.index("---", 4)])
+
     def test_thumbnails_only_entry(self):
         self.assertIn("Thumbnails only", self.doc)
         self.assertIn("/api/titles", self.doc[self.doc.index("Thumbnails only"):])
