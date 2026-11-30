@@ -37,7 +37,7 @@ Write platform-appropriate content using the guidelines below. Lead with the hoo
 ### Step 4 — Offer iterations
 After the draft, always offer: punch up a section, shorten it, alternate opening hook, or a variant for a different platform.
 
-### Step 5 — Save the approved copy as a draft in the queue
+### Step 5: Save the approved copy as a draft in the queue
 Once Ryan approves the copy, save it to the social-queue repo. Facebook copy is for manual posting: give it to Ryan in chat, and never put `facebook` in `platforms:`.
 
 1. Ask when it should go out. If he has no time in mind, use tomorrow at 10:00 and say so. The time is America/Toronto, written `YYYY-MM-DD HH:MM`.
