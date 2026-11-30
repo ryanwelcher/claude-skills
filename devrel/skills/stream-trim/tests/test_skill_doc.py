@@ -25,6 +25,10 @@ class SkillDocTest(unittest.TestCase):
         self.assertIn("once more", self.doc)
 
 
+    def test_caption_looks(self):
+        self.assertIn("Caption looks", self.step(7))
+        self.assertIn("caption_look", self.doc[self.doc.index("## First-run setup"):])
+
     def test_thumbnails_only_entry(self):
         self.assertIn("Thumbnails only", self.doc)
         self.assertIn("/api/titles", self.doc[self.doc.index("Thumbnails only"):])

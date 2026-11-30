@@ -84,4 +84,6 @@ Next to your recording:
 - `shorts/shorts-descriptions.txt`: their titles and descriptions
 - `renders/<Title>.jpg` and `shorts/01 - <Title>.jpg`: the thumbnail you pick for each, with the options in a `thumbnails/` folder beside them
 
+Your own caption looks, made with **Caption looks** in the Shorts tab, go in `~/.config/stream-trim/caption-looks.json`.
+
 The preview and waveform go in `~/Library/Caches/stream-trim/`, never in your recording's folder. The page's Streams tab lists every stream you've worked on, with how much cache space each one uses. Deleting a cache folder is safe.

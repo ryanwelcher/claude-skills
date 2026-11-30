@@ -30,7 +30,9 @@ stream-trim also writes its profile's setup as top-level fields: "profile"
 (1-based OBS track), "mic_lag_frames", "transcript_lag_frames",
 "caption_font" ({"name", "file"}) and "layouts" (a layouts file, applied
 before the layouts.json next to shorts.json). Without them render-short.sh
-uses its defaults.
+uses its defaults. A clip's "look" (a caption look's settings, written by
+stream-trim along with its id in "caption_look") is passed as --look.
+--still SECS writes <file>.still.jpg: one frame at SECS with the captions.
 """
 import json, os, re, subprocess, sys
 
