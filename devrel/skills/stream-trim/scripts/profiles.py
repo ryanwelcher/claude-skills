@@ -96,6 +96,9 @@ def load(name=None):
     tf = p.get("thumbnail_font")
     if tf is not None and (not isinstance(tf, dict) or not all(isinstance(tf.get(k), str) and tf[k] for k in ("name", "file"))):
         raise bad('"thumbnail_font" must be {"name": <font name>, "file": <font file name>}')
+    cl = p.get("caption_look")
+    if cl is not None and (not isinstance(cl, str) or not cl):
+        raise bad('"caption_look" must be the id of a caption look')
     refs = p.get("thumbnail_refs")
     if refs is not None and (not isinstance(refs, list) or not all(isinstance(r, str) and r for r in refs)):
         raise bad('"thumbnail_refs" must be a list of YouTube video IDs')

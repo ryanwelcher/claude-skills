@@ -76,6 +76,14 @@ class ProfilesTest(unittest.TestCase):
             with self.assertRaises(profiles.ProfileError, msg=bad):
                 profiles.load("test-two")
 
+    def test_caption_look_key(self):
+        self.write(two_track(caption_look="jost-yellow"))
+        self.assertEqual(profiles.load("test-two")["caption_look"], "jost-yellow")
+        for bad in (123, ""):
+            self.write(two_track(caption_look=bad))
+            with self.assertRaises(profiles.ProfileError, msg=bad):
+                profiles.load("test-two")
+
     def test_no_default(self):
         with self.assertRaises(profiles.NoDefault):
             profiles.load()
