@@ -12,7 +12,7 @@
   "transcript_lag_frames": 9,
   "chain": "../scripts/chain.json",
   "shorts_loudness": {"I": -14, "TP": -1.5},
-  "caption_look": "jost-highlighted",
+  "caption_look": "jost-yellow",
   "caption_font": {"name": "Jost SemiBold", "file": "Jost-SemiBold.ttf"},
   "layouts": null,
   "voice_pass": "sounds-like-me",
