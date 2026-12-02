@@ -18,7 +18,7 @@ runtime, and cache edits are lost on `/plugin update` — so never hand-edit the
 | Plugin | Version | Visibility | Skills |
 |---|---|---|---|
 | `public` | 1.0.0 | Safe to share with anyone | _(empty — placeholder for future shareable skills)_ |
-| `devrel` | 1.58.0 | Personal developer-advocacy work | `wp-workshop-scaffold`, `wp-workshop-deck`, `youtube-script`, `write-article`, `write-social-post`, `youtube-stream-description`, `analyze-stream-recording`, `done`, `wnd-script`, `sounds-like-me`, `ste-pass`, `ste-audit`, `stream-prep`, `stream-trim`, `stream-shorts`, `find-stream-shorts` |
+| `devrel` | 1.62.0 | Personal developer-advocacy work | `wp-workshop-scaffold`, `wp-workshop-deck`, `youtube-script`, `write-article`, `write-social-post`, `youtube-stream-description`, `analyze-stream-recording`, `done`, `wnd-script`, `sounds-like-me`, `ste-pass`, `ste-audit`, `stream-prep`, `stream-trim`, `stream-shorts`, `stream-upload`, `find-stream-shorts` |
 
 ### `public` skills
 
@@ -43,6 +43,7 @@ _None yet — placeholder for future shareable skills._
 | `stream-prep` | Prep an OBS stream recording for Premiere: drops the Full Mix and Spotify audio tracks, pulls the mic track 9 frames earlier, keeps the other tracks separate, and writes `<name>-edit.mp4` next to the original. |
 | `stream-trim` | Trim and export a stream without Premiere: a local page on the raw OBS file with In/Out pre-set to the first and last words, the stream-prep fixes and a Podcast Voice replacement, rendering `renders/<name>-final.mp4` in 4K next to the recording. Then a Shorts tab with Claude's shortlist from inside the edit: nudge, pan, fix captions, pick, and render through `stream-shorts` with the same audio. Last, the full video's title (scored with viDIQ) and description through `youtube-stream-description`, with chapters that match the final. A Streams tab lists every stream it has worked on, with Show in Finder buttons. The Shorts tab works before the final render and shows transcription progress, and picking a title on the page renames the final or short to it. Setup and requirements: [`devrel/skills/stream-trim/SETUP.md`](devrel/skills/stream-trim/SETUP.md). Profiles describe each OBS setup (tracks, mic delay, voice chain, caption font, layouts), so teammates on Apple Silicon Macs can use it too. |
 | `stream-shorts` | Cut vertical 9:16 shorts from a stream recording: facecam on top, screen crop below, all-caps captions (Jost, navy glow, whip-in) burned in. Proposes a shortlist, renders the picks to `shorts/` next to the recording. Needs an ffmpeg built with libass. |
+| `stream-upload` | Upload a finished stream and its shorts to YouTube, private with a publish time, through the YouTube Data API. Reads what `stream-trim` left next to the recording, proposes the schedule, and uploads only after Ryan approves the whole list. A rerun resumes or skips instead of uploading twice. |
 | `find-stream-shorts` | Internal forked helper for `stream-shorts`: transcribes the recording (shared cache with `analyze-stream-recording`) and returns only a shortlist of standalone clips with exact times. Not user-invocable. |
 
 ## Context patterns

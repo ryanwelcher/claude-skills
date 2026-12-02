@@ -94,7 +94,9 @@ A **profile** describes a recording setup: which OBS tracks to keep and what eac
    ```
    On `done`, give him the `output` path. On `error`, report `error` as-is. Leave the server running while he's still using the page. When he's done with the page and the shorts, stop the background server task.
 
-**Caption looks only**, when Ryan asks to make or change a caption look without trimming. The builder previews on a short, so the recording needs `shorts/candidates.json` or rendered shorts in `shorts/shorts.json` next to it. If he didn't name a recording, ask which one. If it has neither file, say so and offer the full run. Otherwise run the libass check from `stream-shorts` step 1 and the profile check in step 2 (`CLOUD_ONLY` matters here too: the previews read the raw). Start the page as in step 4 and open `http://127.0.0.1:<port>/#looks`: it opens the Shorts tab with the builder on the first short. If the server says there's no prepared cache, run step 3 first. Skip steps 5 to 10, and never delete `candidates.json` here.
+11. **Offer the upload**, with the `ryan-obs` profile only, since `stream-upload` is for Ryan's channel. When the final, the shorts he picked, their descriptions and their thumbnails are done, ask whether to upload and schedule them on YouTube. Invoke the `stream-upload` skill with the raw path only if he says yes. That yes starts the review there; it doesn't approve the upload.
+
+**Caption looks only**, when Ryan asks to make or change a caption look without trimming. The builder previews on a short, so the recording needs `shorts/candidates.json` or rendered shorts in `shorts/shorts.json` next to it. If he didn't name a recording, ask which one. If it has neither file, say so and offer the full run. Otherwise run the libass check from `stream-shorts` step 1 and the profile check in step 2 (`CLOUD_ONLY` matters here too: the previews read the raw). Start the page as in step 4 and open `http://127.0.0.1:<port>/#looks`: it opens the Shorts tab with the builder on the first short. If the server says there's no prepared cache, run step 3 first. Skip steps 5 to 11, and never delete `candidates.json` here.
 
 ## Thumbnails
 

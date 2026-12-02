@@ -11,7 +11,7 @@ stream-trim turns a raw OBS recording into a finished stream without Premiere. Y
 5. Puts title options on the page. Picking one renames the file to it.
 6. Writes the descriptions.
 
-Everything runs on your Mac. Nothing is uploaded anywhere.
+Everything runs on your Mac. stream-trim never uploads your videos. For Ryan's channel, it offers a separate skill, `stream-upload`, which uploads only after he approves the list.
 
 ## Required
 
