@@ -1,6 +1,6 @@
 # stream-upload
 
-Status: waiting for Ryan's approval. The upload test passed (see Tests done first).
+Status: approved by Ryan, 2026-12-02. The upload test passed (see Tests done first).
 
 ## Intent
 
