@@ -177,13 +177,28 @@ class Client:
         return out
 
     def video(self, video_id):
-        return self._get("videos", part="snippet,status", id=video_id)["items"][0]
+        items = self._get("videos", part="snippet,status", id=video_id).get("items")
+        if not items:
+            raise ApiError(404, "videoNotFound")
+        return items[0]
 
     def start(self, meta, size):
         headers = {**self._auth(), "Content-Type": "application/json; charset=UTF-8",
                    "X-Upload-Content-Type": "video/mp4", "X-Upload-Content-Length": str(size)}
         return _call("POST", f"{UPLOAD}/videos?uploadType=resumable&part=snippet,status", headers,
                      json.dumps(meta).encode())[0]["Location"]
+
+    def finished(self, session, size):
+        """The video ID if this session's upload completed, None if it hasn't."""
+        try:
+            status, _, body = _http("PUT", session, {**self._auth(), "Content-Range": f"bytes */{size}"})
+        except (OSError, http.client.HTTPException) as e:
+            raise ApiError(0, type(e).__name__) from None
+        if status == 308:
+            return None
+        if status not in (200, 201):
+            raise ApiError(status, _reason(body))
+        return body["id"]
 
     def send(self, session, path, progress):
         """Send the file, or the rest of it. Always asks the session how much

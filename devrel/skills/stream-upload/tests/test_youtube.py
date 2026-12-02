@@ -135,6 +135,16 @@ class SendTest(Case):
         self.assertNotIn("SECRET", str(e.exception))
 
 
+    def test_finished(self):
+        client = youtube.Client()
+        self.server.replies[:] = [(308, {}, {}), (200, {}, {"id": "VID"}), (404, {}, {})]
+        self.assertIsNone(client.finished(self.session, 5))
+        self.assertEqual(client.finished(self.session, 5), "VID")
+        with self.assertRaises(youtube.ApiError):
+            client.finished(self.session, 5)
+        self.assertEqual(self.ranges(), ["bytes */5"] * 3)
+
+
 class ApiTest(Case):
     def test_channel_ids(self):
         self.server.replies[:] = [(200, {}, {"items": [{"id": "UC1"}]})]
@@ -179,6 +189,11 @@ class ApiTest(Case):
     def test_video(self):
         self.server.replies[:] = [(200, {}, {"items": [{"id": "VID"}]})]
         self.assertEqual(youtube.Client().video("VID")["id"], "VID")
+
+    def test_video_missing(self):
+        self.server.replies[:] = [(200, {}, {"items": []})]
+        with self.assertRaises(youtube.ApiError):
+            youtube.Client().video("VID")
 
     def test_api_error(self):
         self.server.replies[:] = [(403, {}, {"error": {"message": "no", "errors": [{"reason": "forbidden"}]}})]
