@@ -76,6 +76,7 @@ class Case(unittest.TestCase):
         self.addCleanup(p.stop)
         os.mkdir(youtube.CONFIG)
         self.client = FakeClient()
+        self.clock = None
         self.batch = os.path.join(self.dir, "batch.json")
         self.items = [self.item("stream", "a.mp4", "A", "2026-11-27T10:00:00-05:00"),
                       self.item("short", "b.mp4", "B", "2026-11-27T10:30:00-05:00"),
@@ -99,7 +100,7 @@ class Case(unittest.TestCase):
     def call(self, *args, now=NOW):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            code = upload.main(list(args), self.client, now)
+            code = upload.main(list(args), self.client, self.clock or (lambda: now))
         return code, out.getvalue()
 
     def run_batch(self, now=NOW):
@@ -235,6 +236,50 @@ class RunTest(Case):
         self.assertEqual((code, out.count("DONE")), (0, 3))
         self.assertIn("thumbnail wasn't set", out)
 
+    def test_second_run_refused_while_one_is_going(self):
+        inner = []
+        self.client.on_send = lambda: inner.append(self.run_batch()) if not inner else None
+        code, out = self.run_batch()
+        self.assertIn("ERROR: RUNNING", inner[0][1])
+        self.assertEqual((code, len(self.client.started)), (0, 3))
+
+    def test_run_refuses_wrong_offset(self):
+        self.items[2]["publish_at"] = "2027-03-15T10:00:00-05:00"  # Toronto is -04:00 by then
+        self.assertStopped(self.run_batch(), "PROBLEMS")
+
+    def test_time_runs_out_before_a_start(self):
+        times = {"now": NOW}
+        self.clock = lambda: times["now"]
+        self.client.on_send = lambda: times.update(now=datetime.fromisoformat("2026-11-27T10:20:00-05:00"))
+        self.items[0]["publish_at"] = "2026-11-30T11:00:00-05:00"
+        code, out = self.run_batch()
+        self.assertEqual((code, self.client.sent), (1, ["a.mp4"]))  # b is late, and c waits for a new plan
+        self.assertEqual(out.count("FAILED"), 2)
+
+    def test_time_runs_out_while_sending(self):
+        times = {"now": NOW}
+        self.clock = lambda: times["now"]
+        self.items = self.items[:1]
+
+        def send(session, path, progress):
+            times["now"] = datetime.fromisoformat("2026-11-27T10:00:00-05:00")
+            progress(50)
+            self.fail("sent the last chunk after the publish time")
+
+        self.client.send = send
+        code, out = self.run_batch()
+        self.assertEqual((code, self.saved()), (1, {}))
+        self.assertIn("FAILED", out)
+
+    def test_forget(self):
+        self.run_batch()
+        path = self.items[0]["file"]
+        code, out = self.call("forget", path)
+        self.assertEqual(code, 0)
+        self.assertNotIn(path, self.saved())
+        self.assertEqual(len(self.saved()), 2)
+        self.assertEqual(self.call("forget", path)[0], 1)
+
     def test_reports_different_schedule(self):
         self.items = self.items[:1]
         self.client.video = lambda v: {"status": {"privacyStatus": "private", "publishAt": "2026-11-28T15:00:00Z"}}
@@ -280,6 +325,29 @@ class PlanTest(Case):
         _, out, items = self.plan()
         self.assertEqual([i["title"] for i in items], ["C"])
         self.assertEqual(out.count("UPLOADED"), 2)
+
+    def test_plan_flags_changed_file(self):
+        self.items = self.items[:1]
+        self.run_batch()
+        self.file("a.mp4", "longer")
+        _, out, items = self.plan()
+        self.assertIn("changed since it was uploaded", items[0]["problems"][0])
+
+    def test_replan_keeps_first_short_30_minutes_after(self):
+        everything, self.items = self.items, self.items[:1]
+        self.run_batch()
+        self.items = everything
+        self.assertEqual([i["publish_at"] for i in self.plan()[2]],
+                         ["2026-11-27T10:30:00-05:00", "2026-11-30T10:00:00-05:00"])
+
+    def test_replan_when_first_short_is_already_up(self):
+        everything, self.items = self.items, self.items[:2]
+        self.run_batch()
+        self.items = everything
+        self.client.existing = [
+            {"id": "1", "title": "A", "privacy": "private", "publish_at": "2026-11-27T15:00:00Z"},
+            {"id": "2", "title": "B", "privacy": "private", "publish_at": "2026-11-27T15:30:00Z"}]
+        self.assertEqual([i["publish_at"] for i in self.plan()[2]], ["2026-11-30T10:00:00-05:00"])
 
     def test_plan_wrong_channel(self):
         self.client.channels = []

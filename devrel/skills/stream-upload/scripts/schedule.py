@@ -23,7 +23,10 @@ def _next_weekday(day, busy=frozenset()):
     return day
 
 
-def assign(items, streamed, busy, now, settings):
+def assign(items, streamed, busy, now, settings, stream_at=None, first_taken=False):
+    """Set each item's publish_at. stream_at is for a stream that's already
+    uploaded but not public yet: its shorts still follow it, and the first one
+    still goes 30 minutes after it unless one is there already (first_taken)."""
     zone = ZoneInfo(settings["timezone"])
     hour = time.fromisoformat(settings["time"])
     today = now.astimezone(zone).date()
@@ -40,6 +43,12 @@ def assign(items, streamed, busy, now, settings):
         stream["publish_at"] = at(day).isoformat()
         if shorts:
             first = at(day) + timedelta(minutes=settings["first_short_minutes"])
+            shorts.pop(0)["publish_at"] = first.isoformat()
+    if stream_at and stream_at > now and day == today:
+        stream_at = stream_at.astimezone(zone)
+        day = stream_at.date()
+        first = stream_at + timedelta(minutes=settings["first_short_minutes"])
+        if shorts and not first_taken and not too_soon(first.isoformat(), now):
             shorts.pop(0)["publish_at"] = first.isoformat()
     for short in shorts:
         day = _next_weekday(day, busy)

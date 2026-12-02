@@ -16,7 +16,7 @@ Uploads go to @ryanwelchercodes. The channel, times, category and tag lists are 
    ```bash
    python3 ${CLAUDE_SKILL_DIR}/scripts/upload.py plan "<raw>" --out "<scratchpad>/batch.json"
    ```
-   Add `--shorts-only` when the full stream is already on YouTube. If he didn't say, and the plan says the stream is `already on the channel`, ask whether to plan again with it. On an `ERROR:` line:
+   Add `--shorts-only` when the full stream is already public. If he didn't say, and the plan says the stream is `already on the channel`, ask whether to plan again with it. On an `ERROR:` line:
    - `SIGN_IN`: follow **Sign-in** below, then plan again.
    - `WRONG_CHANNEL`: he picked the wrong account. Sign in again with the one that owns the channel.
    - Anything else: report it as-is and stop.
@@ -26,9 +26,10 @@ Uploads go to @ryanwelchercodes. The channel, times, category and tag lists are 
 2. **Show the list**, numbered, from `batch.json`. For each video: title, date and time (Toronto), tags, thumbnail, every problem, and the full description. Tell him if a short has no `studio_thumbnail`. Ask him about each problem, and never guess a missing title or description:
    - `already on the channel`: he probably uploaded it by hand. Offer to take it out of the batch.
    - `missing file` for the thumbnail: he can give another one, or go without (`"thumbnail": null`).
+   - `changed since it was uploaded`: the file was rendered again after its upload. Ask which version he wants. To upload the new one, he deletes the old video in Studio first, then follow **Forgetting an upload** and plan again.
    - `make it available offline`: he right-clicks the file in Finder and chooses **Make available offline**. Wait for him to say it's done.
 
-3. **Make his changes** in `batch.json`: any field, the order, or taking a video out. Times look like `2026-11-27T10:00:00-05:00`, with Toronto's offset on that date. When the order of the shorts changes, swap their times too. When a title or description changes, save it in `renders/youtube-description.txt` or `shorts/shorts-descriptions.txt` too, and run the em-dash and AI-ism scan on the changed text. Never rename a video file.
+3. **Make his changes** in `batch.json`: any field, the order, or taking a video out. Times look like `2026-11-27T10:00:00-05:00`, with Toronto's offset on that date (`run` refuses the wrong one). When the order of the shorts changes, swap their times too. When a title or description changes, save it in `renders/youtube-description.txt` or `shorts/shorts-descriptions.txt` too, and run the em-dash and AI-ism scan on the changed text. Never rename a video file.
 
 4. **Get the yes.** After any change, show the final list again, with full text for whatever changed. Ask: "Upload these N videos, private, with these publish times?" Wait for a clear yes. A change after that needs a new yes.
 
@@ -38,6 +39,8 @@ Uploads go to @ryanwelchercodes. The channel, times, category and tag lists are 
    ```
    Tell him the Mac has to stay awake. When it exits:
    - `ERROR: TOO_SOON` or `ERROR: PROBLEMS`: nothing was uploaded in this run. For `TOO_SOON`, plan again and go back to step 2. For `PROBLEMS`, sort them out with him and go back to step 4.
+   - `ERROR: RUNNING`: an earlier run is still going. Wait for it, never start a second one another way.
+   - `FAILED ... ran out of time`: that video wasn't uploaded, and neither were the ones after it. Plan again and go back to step 2.
    - `ERROR: SIGN_IN`: sign in, then run the same batch again. It skips what's done and carries on with the rest.
    - Otherwise report every `DONE`, `NOTE` and `FAILED` line as-is. Running the same batch again retries only the failed ones. If a line says to check Studio first, have him do that before you run it again, because the video may be there.
 
@@ -62,6 +65,13 @@ If it says there's no `client_secret.json`, he needs the one-time Google setup, 
    ```
 
 Never print, read out or commit anything in `~/.config/stream-upload/`. `uploads.json` there holds upload sessions, which work like passwords.
+
+## Forgetting an upload
+
+Only when Ryan says he deleted the video in Studio (or that it was never there) and wants the file uploaded again. Otherwise it makes a duplicate. Never edit `uploads.json` by hand.
+```bash
+python3 ${CLAUDE_SKILL_DIR}/scripts/upload.py forget "<video file>"
+```
 
 ## Notes
 
