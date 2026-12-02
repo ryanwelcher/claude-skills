@@ -1,6 +1,6 @@
 # stream-upload
 
-Status: waiting for Ryan's approval. The test that a scheduled API upload really goes public is still running (see Tests done first).
+Status: waiting for Ryan's approval. The upload test passed (see Tests done first).
 
 ## Intent
 
@@ -103,8 +103,9 @@ A 30-second 4K clip, uploaded private with a publish time:
 - Sign-in worked, and the channel check found the right channel.
 - YouTube reported the original file: 3840x2160 HEVC, same size in bytes.
 - The publish time and custom thumbnail were accepted.
-- **Still running:** that it goes public on schedule and a signed-out viewer can see it.
-- **Not shown yet:** 4K playback after processing, and the sign-in lasting past 7 days.
+- It was scheduled for 11:02 and was public when checked at 11:02:31. A signed-out check (yt-dlp) saw it as public, with 2160p available. It was then set back to private.
+- `videos.update` replaces the whole `status` part: setting the clip private with only two fields also turned off `embeddable` and `publicStatsViewable`. Any later edit must send back every status field it read.
+- **Not shown yet:** the sign-in lasting past 7 days, and a full-size final (over 1 GB).
 
 ## Left to the builder
 
