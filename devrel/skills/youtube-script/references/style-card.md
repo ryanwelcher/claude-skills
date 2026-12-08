@@ -238,6 +238,7 @@ Frequencies from ~53k words of transcript, highest first:
 - ❌ **"X-style" compounds** coined on the spot — "a OneDrive-style permissions problem".
   Say it plainly: "a permissions problem like the OneDrive one".
 - ❌ **Stock product-post phrases** — "rough edges", "points of friction", "pain points".
+- ❌ **"Off until you turn it on"** and the same restate-the-default shape ("stays off until you enable it", "won't run unless you ask it to"). Reviewers spot it as AI. Say the default plainly: "it's disabled by default".
   Name the actual problem, or just say "problem".
 - ❌ **Template bullets in written posts** — every bullet built as bold label → problem →
   "We should / Let's / I think we should" + fix. Break the pattern: where the fix is
