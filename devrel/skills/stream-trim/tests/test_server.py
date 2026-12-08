@@ -163,7 +163,9 @@ class ServerTest(unittest.TestCase):
     def test_render_validation(self):
         with mock.patch.object(server.render, "render_final") as rf:
             for body in ({"in": 5, "out": 2}, {"in": "a", "out": 2}, {"in": -1, "out": 2},
-                         {"in": 0, "out": 1e9}, None):
+                         {"in": 0, "out": 1e9}, None, {"in": 1, "out": 50, "cuts": [[5, 3]]},
+                         {"in": 1, "out": 50, "cuts": [[5]]}, {"in": 1, "out": 50, "cuts": "x"},
+                         {"in": 1, "out": 50, "cuts": [["a", 3]]}, {"in": 1, "out": 50, "cuts": [[True, 3]]}):
                 code, resp = self.post("/api/render", body)
                 self.assertEqual(code, 400, body)
                 self.assertIn("error", resp)
@@ -173,7 +175,7 @@ class ServerTest(unittest.TestCase):
     def test_render_conflict(self):
         release = threading.Event()
 
-        def fake(raw, a, b, chain, progress=None, stop=None):
+        def fake(raw, a, b, chain, progress=None, stop=None, cuts=None):
             release.wait(5)
             return "/out/final.mp4"
 
@@ -193,7 +195,7 @@ class ServerTest(unittest.TestCase):
     def test_stop(self):
         self.assertEqual(self.post("/api/stop")[0], 409)
 
-        def fake(raw, a, b, chain, progress=None, stop=None):
+        def fake(raw, a, b, chain, progress=None, stop=None, cuts=None):
             stop.wait(5)
             raise RuntimeError("stopped")
 
@@ -256,6 +258,18 @@ class ServerTest(unittest.TestCase):
         self.assertLessEqual(abs(edit["in"] - 10.01), 0.5 / 23.976)
         self.assertEqual(edit["output"], "/out/final.mp4")
         self.assertEqual(self.state()["edit"]["in"], edit["in"])
+
+    def test_render_writes_cuts(self):
+        with mock.patch.object(server.render, "render_final", return_value="/out/final.mp4") as rf:
+            # Out of order, overlapping, one at In (it moves In) and one past Out (dropped).
+            self.post("/api/render", {"in": 10, "out": 50, "cuts": [[30, 35], [20, 25], [24, 26], [5, 12], [60, 70]]})
+            self.wait_for("done")
+        self.assertEqual(rf.call_args.kwargs["cuts"], [[30, 35], [20, 25], [24, 26], [5, 12], [60, 70]])
+        with open(os.path.join(self.cache, "edit.json")) as f:
+            edit = json.load(f)
+        self.assertAlmostEqual(edit["in"], 12, delta=0.5 / 23.976)
+        self.assertEqual([[round(a), round(b)] for a, b in edit["cuts"]], [[20, 26], [30, 35]])
+        self.assertEqual(self.state()["edit"]["cuts"], edit["cuts"])
 
     def test_edit_survives_restart(self):
         self.assertIsNone(self.state()["edit"])

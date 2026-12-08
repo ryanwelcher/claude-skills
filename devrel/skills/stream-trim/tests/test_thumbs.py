@@ -26,6 +26,10 @@ def yellow(px):
 class FrameTimesTest(unittest.TestCase):
     def test_frame_times(self):
         self.assertEqual(thumbs.frame_times(10, 40, 3), [15.0, 25.0, 35.0])
+        # Cuts are skipped and the frames spread over what's left.
+        ts = thumbs.frame_times(10, 40, 4, cuts=[(15, 25)])
+        self.assertEqual(ts, [12.5, 27.5, 32.5, 37.5])
+        self.assertFalse(any(15 <= t < 25 for t in thumbs.frame_times(10, 40, 30, cuts=[(15, 25)])))
 
     def test_parse_time(self):
         self.assertEqual(thumbs.parse_time("71.5"), 71.5)
@@ -35,7 +39,12 @@ class FrameTimesTest(unittest.TestCase):
     def test_frames_cli_shift(self):
         with mock.patch.object(thumbs, "frames", return_value=[]) as f:
             thumbs.main(["frames", "/x/raw.mp4", "00:01:10.00", "00:01:20.00", "/tmp/o", "--shift", "0.5"])
-        f.assert_called_once_with("/x/raw.mp4", 69.5, 79.5, "/tmp/o")
+        f.assert_called_once_with("/x/raw.mp4", 69.5, 79.5, "/tmp/o", cuts=[])
+
+    def test_frames_cli_cuts(self):
+        with mock.patch.object(thumbs, "frames", return_value=[]) as f:
+            thumbs.main(["frames", "/x/raw.mp4", "10", "90", "/tmp/o", "--cut", "20", "30", "--cut", "50", "60.5"])
+        f.assert_called_once_with("/x/raw.mp4", 10, 90, "/tmp/o", cuts=[(20, 30), (50, 60.5)])
 
     def test_person_sits_on_bottom_edge(self):
         # The cutout ends at the shoulders (the camera is a box mid-frame):

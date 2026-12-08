@@ -489,7 +489,7 @@ class TrimServer(ThreadingHTTPServer):
         with self.lock:
             return dict(self.status)
 
-    def start_render(self, in_s, out_s):
+    def start_render(self, in_s, out_s, cuts=None):
         """Returns (http code, body)."""
         with self.lock:
             if self.status["state"] == "running":
@@ -499,20 +499,25 @@ class TrimServer(ThreadingHTTPServer):
             self.stop_event.clear()
             self.status = {"state": "running", "phase": "measuring", "percent": 0,
                            "output": None, "error": None}
-        threading.Thread(target=self._render, args=(in_s, out_s), daemon=True).start()
+        threading.Thread(target=self._render, args=(in_s, out_s, cuts or []), daemon=True).start()
         return 202, {"ok": True}
 
-    def _render(self, in_s, out_s):
+    def _render(self, in_s, out_s, cuts):
         def progress(percent, phase):
             with self.lock:
                 self.status.update(percent=round(percent, 1), phase=phase)
 
         try:
             out = render.render_final(self.raw, in_s, out_s, self.profile,
-                                      progress=progress, stop=self.stop_event)
+                                      progress=progress, stop=self.stop_event, cuts=cuts)
             a = self.analysis
+            cuts = render.normalize_cuts(in_s, out_s, cuts, a["fps"], a["duration"])
             snapped = render.snap_range(in_s, out_s, a["fps"], a["duration"])
-            write_json(self.edit_path, {"in": snapped[0], "out": snapped[1], "output": out})
+            kept = render.keep_ranges(*snapped, cuts)
+            # A cut that touches In or Out moved it; keep only the cuts inside.
+            snapped = (kept[0][0], kept[-1][1])
+            cuts = [c for c in cuts if snapped[0] < c[0] and c[1] < snapped[1]]
+            write_json(self.edit_path, {"in": snapped[0], "out": snapped[1], "cuts": cuts, "output": out})
             update = {"state": "done", "percent": 100, "output": out}
         except Exception as e:  # report anything to the page
             update = {"state": "error", "error": str(e)}
@@ -941,10 +946,16 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("in and out must be numbers")
                 if not 0 <= in_s < out_s <= s.analysis["duration"]:
                     raise ValueError(f"need 0 <= in < out <= {s.analysis['duration']:.2f}")
-            except (ValueError, KeyError, TypeError) as e:
+                cuts = body.get("cuts") or []
+                if not isinstance(cuts, list) or not all(
+                        isinstance(c, list) and len(c) == 2
+                        and all(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in c)
+                        and c[0] < c[1] for c in cuts):
+                    raise ValueError("cuts must be a list of [start, end] pairs with start < end")
+            except (ValueError, KeyError, TypeError, AttributeError) as e:
                 self.send_json(400, {"error": str(e) or "bad request"})
                 return
-            self.send_json(*s.start_render(float(in_s), float(out_s)))
+            self.send_json(*s.start_render(float(in_s), float(out_s), [[float(a), float(b)] for a, b in cuts]))
         elif self.path in ("/api/shorts/preview", "/api/shorts/draft", "/api/shorts/captions",
                            "/api/shorts/still", "/api/shorts/render"):
             try:

@@ -70,6 +70,12 @@ class PageTest(unittest.TestCase):
         # Make the look in the builder the profile's default.
         for ref in ('id="lk-default"', "Make this my default", "/api/looks/default"):
             self.assertIn(ref, page)
+        # Cuts: marked with C/V, removed with X, listed, skipped while playing, sent with Render.
+        for ref in ('id="cuts"', "<kbd>C</kbd>", "<kbd>V</kbd>", "<kbd>X</kbd>", "skipCuts", "tidyCuts",
+                    "in: inT, out: outT, cuts", "S.edit.cuts", 'id="cut-t"'):
+            self.assertIn(ref, page)
+        # A short that overlaps a cut is outside the edit.
+        self.assertIn("!cuts.some(", page)
         # No blocking dialogs: they stop browser automation.
         self.assertNotIn("confirm(", page)
 

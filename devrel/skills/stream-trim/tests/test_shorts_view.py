@@ -34,6 +34,16 @@ class ShortsViewTest(unittest.TestCase):
         self.assertTrue(sv.inside(clip(1, 150, 199.95), EDIT, SHIFT))
         self.assertEqual(sv.video_span(clip(1, 110, 120), SHIFT), (110 - 0.2 - SHIFT, 120 + 0.4 - SHIFT))
 
+    def test_cuts(self):
+        edit = {"in": 100, "out": 200, "cuts": [[140, 150]]}
+        self.assertTrue(sv.inside(clip(1, 110, 130), edit, SHIFT))
+        self.assertFalse(sv.inside(clip(1, 130, 145), edit, SHIFT))
+        self.assertFalse(sv.inside(clip(1, 145, 160), edit, SHIFT))
+        self.assertTrue(sv.inside(clip(1, 151, 160), edit, SHIFT))
+        d = sv.describe(clip(1, 160 + SHIFT, 170 + SHIFT), edit, SHIFT)
+        self.assertAlmostEqual(d["edit_start"], 50)
+        self.assertAlmostEqual(d["edit_end"], 60)
+
     def test_load_candidates(self):
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "candidates.json")

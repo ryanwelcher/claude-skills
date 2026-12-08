@@ -48,6 +48,36 @@ class SnapRangeTest(unittest.TestCase):
         self.assertEqual(render.snap_range(10, dur, fps, dur)[1], dur)
 
 
+class CutsTest(unittest.TestCase):
+    FPS, DUR = 24000 / 1001, 100.0
+
+    def norm(self, cuts, i=10, o=90):
+        return render.normalize_cuts(i, o, cuts, self.FPS, self.DUR)
+
+    def test_normalize_snaps_clips_sorts_merges(self):
+        cuts = self.norm([[60, 70], [5, 12], [20, 30], [25, 40], [95, 99], [50, 50]])
+        self.assertEqual([round(a) for a, _ in cuts], [10, 20, 60])
+        self.assertEqual([round(b) for _, b in cuts], [12, 40, 70])
+        for a, b in cuts:
+            for t in (a, b):
+                self.assertAlmostEqual(t * self.FPS, round(t * self.FPS), places=6)
+        self.assertEqual(self.norm(None), [])
+
+    def test_keep_ranges(self):
+        self.assertEqual(render.keep_ranges(10, 90, []), [(10, 90)])
+        self.assertEqual(render.keep_ranges(10, 90, [[20, 30], [50, 60]]), [(10, 20), (30, 50), (60, 90)])
+        self.assertEqual(render.keep_ranges(10, 90, [[10, 30], [60, 90]]), [(30, 60)])
+        self.assertEqual(render.keep_ranges(10, 90, [[10, 90]]), [])
+
+    def test_final_time(self):
+        cuts = [[20, 30], [50, 60]]
+        self.assertEqual(render.final_time(15, 10, cuts), 5)
+        self.assertEqual(render.final_time(25, 10, cuts), 10)
+        self.assertEqual(render.final_time(40, 10, cuts), 20)
+        self.assertEqual(render.final_time(70, 10, cuts), 40)
+        self.assertEqual(render.final_time(5, 10, cuts), 0)
+
+
 class RenderTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -70,6 +100,18 @@ class RenderTest(unittest.TestCase):
         self.assertEqual((audio["codec_name"], audio["channels"], audio["sample_rate"]), ("aac", 2, "48000"))
         self.assertEqual((video["codec_name"], video.get("codec_tag_string")), ("hevc", "hvc1"))
         self.assertFalse(os.path.exists(self.partial))
+
+    def test_render_final_with_cuts(self):
+        render.render_final(self.raw, 1, 11, CHAIN, cuts=[[3, 5], [7, 8], [0, 1.5]])
+        info = streams(self.out)
+        # 10 s, less 2 + 1 + 0.5 s of cuts.
+        self.assertAlmostEqual(float(info["format"]["duration"]), 6.5, delta=2 * 1001 / 24000 + 0.03)
+        self.assertEqual(sorted(s["codec_type"] for s in info["streams"]), ["audio", "video"])
+
+    def test_render_final_cuts_everything(self):
+        with self.assertRaises(ValueError):
+            render.render_final(self.raw, 2, 8, CHAIN, cuts=[[1, 9]])
+        self.assertFalse(os.path.exists(self.out))
 
     def test_render_final_refuses_existing(self):
         render.render_final(self.raw, 2, 4, CHAIN)
@@ -147,3 +189,12 @@ class SyncTest(unittest.TestCase):
                 offsets.append(flash_minus_beep(out))
             # The off-grid In must give the same A/V offset as the on-grid one.
             self.assertAlmostEqual(offsets[1], offsets[0], delta=0.005, msg=offsets)
+
+    def test_cut_stays_in_sync(self):
+        # A cut before the flash (and one after) must not move the sound against the picture.
+        with tempfile.TemporaryDirectory() as tmp:
+            raw = make_sync_mp4(os.path.join(tmp, "plain.mp4"))
+            plain = flash_minus_beep(render.render_final(raw, 1.0, 10.0, CHAIN))
+            raw = make_sync_mp4(os.path.join(tmp, "cut.mp4"))
+            out = render.render_final(raw, 1.0, 10.0, CHAIN, cuts=[[2.0, 3.3], [7.0, 8.0]])
+            self.assertAlmostEqual(flash_minus_beep(out), plain, delta=0.005)

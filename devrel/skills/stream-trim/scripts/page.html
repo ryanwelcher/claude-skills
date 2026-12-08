@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>stream-trim</title>
 <style>
-  :root { --bg: #14131f; --panel: #1f1d2e; --text: #e8e6f0; --muted: #9a97ad; --accent: #7c6cf0; --in: #3ccf8e; --out: #f0716c; }
+  :root { --bg: #14131f; --panel: #1f1d2e; --text: #e8e6f0; --muted: #9a97ad; --accent: #7c6cf0; --in: #3ccf8e; --out: #f0716c; --cut: #f0a43c; }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 -apple-system, system-ui, sans-serif; }
   main { max-width: 1280px; margin: 0 auto; padding: 16px 20px 32px; }
@@ -16,6 +16,10 @@
   .readout span small { display: block; font: 12px -apple-system, system-ui, sans-serif; color: var(--muted); margin-bottom: 4px; }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
   .keys { color: var(--muted); font-size: 13px; }
+  .readout .cuts { color: var(--cut); }
+  #cuts { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px; }
+  #cuts .cut { background: var(--panel); border-left: 3px solid var(--cut); border-radius: 6px; padding: 5px 6px 5px 10px; font: 600 13px ui-monospace, Menlo, monospace; display: flex; gap: 8px; align-items: center; }
+  #cuts .cut button { padding: 3px 9px; font-size: 12px; background: #34314a; }
   kbd { background: var(--panel); border: 1px solid #34314a; border-radius: 4px; padding: 1px 6px; font: 12px ui-monospace, Menlo, monospace; color: var(--text); }
   button { font: 600 15px -apple-system, system-ui, sans-serif; padding: 9px 22px; border-radius: 6px; border: 0; cursor: pointer; background: var(--accent); color: #fff; }
   button:disabled { opacity: 0.4; cursor: default; }
@@ -138,6 +142,7 @@
     <div class="readout">
       <span class="in"><small>In</small><b id="in-t">-</b></span>
       <span class="out"><small>Out</small><b id="out-t">-</b></span>
+      <span class="cuts" id="cuts-r" hidden><small>Cut</small><b id="cut-t">-</b></span>
       <span><small>Length</small><b id="len-t">-</b></span>
       <span><small>Playhead</small><b id="now-t">-</b></span>
     </div>
@@ -150,8 +155,10 @@
   <div class="keys">
     <kbd>Space</kbd> play/pause &nbsp; <kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd> back 5 s / pause / play (again for faster) &nbsp;
     <kbd>I</kbd> <kbd>O</kbd> set In / Out &nbsp; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> 1 frame &nbsp; <kbd>Shift</kbd>+arrows 1 s &nbsp;
-    <kbd>Q</kbd> <kbd>W</kbd> jump to In / Out &nbsp; drag the green and red markers
+    <kbd>Q</kbd> <kbd>W</kbd> jump to In / Out &nbsp; drag the green and red markers<br>
+    <kbd>C</kbd> start a cut &nbsp; <kbd>V</kbd> end it &nbsp; <kbd>X</kbd> remove the cut under the playhead &nbsp; drag a cut's orange edges &nbsp; playing skips the cuts
   </div>
+  <div id="cuts"></div>
   <div id="status"></div>
   <div id="final-title" class="titles" hidden></div>
   <div id="final-thumbs" class="titles" hidden></div>
@@ -205,7 +212,9 @@ const ctx = canvas.getContext('2d');
 const $ = (id) => document.getElementById(id);
 let S = null;          // state from /api/state
 let inT = 0, outT = 0; // seconds, video clock
-let dragging = null;   // 'in' | 'out' | 'seek'
+let cuts = [];         // [[start, end], ...] seconds, video clock: removed from the final
+let cutStart = null;   // C pressed here, waiting for V
+let dragging = null;   // 'in' | 'out' | 'seek' | {cut, edge}
 let polling = null;
 let view = 'trim';
 
@@ -225,10 +234,18 @@ function frameAt(t) { return Math.floor(t * S.fps + 1e-6); }
 // Seek a little into frame k, so float error never shows frame k - 1.
 function seekFrame(k) { video.currentTime = Math.min(S.duration, Math.max(0, (k + 0.1) / S.fps)); }
 
+// Cut time inside In..Out, in frames.
+function cutFrames() {
+  return cuts.reduce((n, [a, b]) => n + Math.max(0, Math.round(Math.min(b, outT) * S.fps) - Math.round(Math.max(a, inT) * S.fps)), 0);
+}
+
 function readout() {
   $('in-t').textContent = tc(inT);
   $('out-t').textContent = tc(outT);
-  $('len-t').textContent = tc((Math.round(outT * S.fps) - Math.round(inT * S.fps)) / S.fps);
+  const cut = cutFrames();
+  $('cuts-r').hidden = !cuts.length;
+  $('cut-t').textContent = tc(cut / S.fps);
+  $('len-t').textContent = tc((Math.round(outT * S.fps) - Math.round(inT * S.fps) - cut) / S.fps);
   $('now-t').textContent = tc(video.currentTime);
 }
 
@@ -253,6 +270,19 @@ function draw() {
   ctx.fillStyle = 'rgba(10, 9, 18, 0.7)';
   ctx.fillRect(0, 0, x(inT), H);
   ctx.fillRect(x(outT), 0, W - x(outT), H);
+  for (const [a, b] of cuts) {
+    ctx.fillStyle = 'rgba(10, 9, 18, 0.7)';
+    ctx.fillRect(x(a), 0, x(b) - x(a), H);
+    ctx.fillStyle = 'rgba(240, 164, 60, 0.25)';
+    ctx.fillRect(x(a), 0, x(b) - x(a), H);
+    ctx.fillStyle = '#f0a43c';
+    ctx.fillRect(x(a) - 1 * dpr, 0, 2 * dpr, H);
+    ctx.fillRect(x(b) - 1 * dpr, 0, 2 * dpr, H);
+  }
+  if (cutStart !== null) {
+    ctx.fillStyle = '#f0a43c';
+    for (let y = 0; y < H; y += 8 * dpr) ctx.fillRect(x(cutStart) - 1 * dpr, y, 2 * dpr, 4 * dpr);
+  }
   for (const [t, color] of [[inT, '#3ccf8e'], [outT, '#f0716c']]) {
     ctx.fillStyle = color;
     ctx.fillRect(x(t) - 1.5 * dpr, 0, 3 * dpr, H);
@@ -261,7 +291,41 @@ function draw() {
   ctx.fillRect(x(video.currentTime) - 0.5 * dpr, 0, 1 * dpr, H);
 }
 
-function tick() { readout(); draw(); requestAnimationFrame(tick); }
+// Playing jumps over the cuts, so the edit plays as it will render. Stepping
+// and seeking still land inside a cut, to fine-tune it.
+function skipCuts() {
+  if (video.paused || video.seeking) return;
+  const t = video.currentTime;
+  const c = cuts.find(([a, b]) => t >= a && t < b - 0.5 / S.fps);
+  if (c) video.currentTime = c[1] + 0.1 / S.fps;
+}
+
+function tick() { skipCuts(); readout(); draw(); requestAnimationFrame(tick); }
+
+// Sort, and merge cuts that overlap or touch.
+function tidyCuts() {
+  cuts = cuts.filter(([a, b]) => b - a >= 1 / S.fps).sort((p, q) => p[0] - q[0]);
+  const out = [];
+  for (const [a, b] of cuts) {
+    if (out.length && a <= out[out.length - 1][1]) out[out.length - 1][1] = Math.max(out[out.length - 1][1], b);
+    else out.push([a, b]);
+  }
+  cuts = out;
+  drawCuts();
+}
+
+function drawCuts() {
+  $('cuts').innerHTML = cuts.map(([a, b], i) =>
+    `<span class="cut">${tc(a)} to ${tc(b)} <span class="note">(${tc(b - a)})</span>` +
+    `<button data-go="${i}">Go</button><button data-del="${i}">Remove</button></span>`).join('');
+}
+
+$('cuts').addEventListener('click', (e) => {
+  const go = e.target.dataset.go, del = e.target.dataset.del;
+  e.target.blur();
+  if (go !== undefined) { video.pause(); seekFrame(Math.round(cuts[+go][0] * S.fps)); }
+  if (del !== undefined) { cuts.splice(+del, 1); drawCuts(); }
+});
 
 function timeAt(e) {
   const r = canvas.getBoundingClientRect();
@@ -271,15 +335,25 @@ function timeAt(e) {
 canvas.addEventListener('pointerdown', (e) => {
   const r = canvas.getBoundingClientRect();
   const px = e.clientX - r.left, near = (t) => Math.abs(t / S.duration * r.width - px) < 8;
-  dragging = near(inT) ? 'in' : near(outT) ? 'out' : 'seek';
+  const ci = cuts.findIndex(([a, b]) => near(a) || near(b));
+  dragging = near(inT) ? 'in' : near(outT) ? 'out'
+    : ci >= 0 ? { cut: ci, edge: near(cuts[ci][0]) ? 0 : 1 } : 'seek';
   canvas.setPointerCapture(e.pointerId);
   move(e);
 });
 canvas.addEventListener('pointermove', (e) => { if (dragging) move(e); });
-canvas.addEventListener('pointerup', () => { dragging = null; });
+canvas.addEventListener('pointerup', () => { if (dragging && dragging.cut !== undefined) tidyCuts(); dragging = null; });
 
 function move(e) {
   const t = timeAt(e);
+  if (dragging.cut !== undefined) {
+    const c = cuts[dragging.cut];
+    if (dragging.edge === 0) c[0] = Math.min(t, c[1] - 1 / S.fps);
+    else c[1] = Math.max(t, c[0] + 1 / S.fps);
+    seekFrame(Math.round(c[dragging.edge] * S.fps));
+    drawCuts();
+    return;
+  }
   if (dragging === 'in') inT = Math.min(t, outT - 1 / S.fps);
   else if (dragging === 'out') outT = Math.max(t, inT + 1 / S.fps);
   else seekFrame(frameAt(t + 0.5 / S.fps));
@@ -305,6 +379,19 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'o') { const t = here / S.fps; if (t > inT) outT = t; else flash('Out has to be after In'); }
   else if (k === 'arrowleft') { video.pause(); seekFrame(here - step); }
   else if (k === 'arrowright') { video.pause(); seekFrame(here + step); }
+  else if (k === 'c') { cutStart = here / S.fps; flash(`Cut starts at ${tc(cutStart)}. Move to where it ends and press V.`); }
+  else if (k === 'v') {
+    const t = here / S.fps;
+    if (cutStart === null) flash('Press C where the cut starts first');
+    else if (Math.abs(t - cutStart) < 1 / S.fps) flash('A cut needs at least one frame: move the playhead first');
+    else { cuts.push([Math.min(cutStart, t), Math.max(cutStart, t)]); cutStart = null; tidyCuts(); clearHint(); }
+  }
+  else if (k === 'x') {
+    const t = video.currentTime, i = cuts.findIndex(([a, b]) => t >= a && t < b);
+    if (cutStart !== null) { cutStart = null; clearHint(); }
+    else if (i >= 0) { cuts.splice(i, 1); drawCuts(); }
+    else flash('The playhead is not in a cut');
+  }
   else if (k === 'q') { seekFrame(Math.round(inT * S.fps)); }
   else if (k === 'w') { seekFrame(Math.round(outT * S.fps)); }
   else return;
@@ -312,6 +399,8 @@ document.addEventListener('keydown', (e) => {
 });
 
 function flash(text) { $('status').innerHTML = `<span class="note">${text}</span>`; }
+// Clear the C hint, but never a render's status.
+function clearHint() { if ($('status').textContent.startsWith('Cut starts')) flash(''); }
 
 function showRender(r) {
   const busy = r.state === 'running';
@@ -344,7 +433,7 @@ function escapeHtml(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&am
 $('render').addEventListener('click', async () => {
   $('render').blur();
   $('render').disabled = true;
-  const res = await fetch('/api/render', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ in: inT, out: outT }) });
+  const res = await fetch('/api/render', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ in: inT, out: outT, cuts }) });
   if (res.status !== 202) {
     const body = await res.json();
     $('status').innerHTML = `<div class="error">${escapeHtml(body.error)}</div>`;
@@ -361,6 +450,8 @@ $('stop').addEventListener('click', () => fetch('/api/stop', { method: 'POST' })
   S = await (await fetch('/api/state')).json();
   const start = S.edit || S;
   inT = snap(start.in); outT = snap(start.out);
+  cuts = ((S.edit && S.edit.cuts) || []).map(([a, b]) => [snap(a), snap(b)]);
+  drawCuts();
   if (S.edit) enableShorts();
   S.peakMax = Math.max(1e-4, ...S.peaks.filter((p) => p > 0).sort((a, b) => a - b).slice(-Math.max(1, Math.floor(S.peaks.length / 200))).slice(0, 1));
   $('name').textContent = S.name;
@@ -411,9 +502,12 @@ function secs(t) {
   return String(t).split(':').reduce((a, p) => a * 60 + parseFloat(p), 0);
 }
 // Shorts don't need the final: times and "inside" follow the trim on the Trim tab.
-function editTc(t) { return tc(Math.max(0, t - SH.shift - inT)); }
+// Video time t on the final's clock: from In, less the cuts before it.
+function fromIn(t) { return t - inT - cuts.reduce((n, [a, b]) => n + (a < t ? Math.min(b, t) - a : 0), 0); }
+function editTc(t) { return tc(Math.max(0, fromIn(t - SH.shift))); }
 function insideEdit(c) {
-  return c.start - 0.2 - SH.shift >= inT && c.end + 0.4 - SH.shift <= outT;
+  const a = c.start - 0.2 - SH.shift, b = c.end + 0.4 - SH.shift;
+  return a >= inT && b <= outT && !cuts.some(([p, q]) => p < b && a < q);
 }
 
 async function loadShorts() {
@@ -442,7 +536,7 @@ async function loadShorts() {
   }
   drawShortTitles();
   showShortsRender(SH.render);
-  const waiting = !SH.candidates || SH.render.state === 'running' || titlesPending();
+  const waiting = !SH.candidates || SH.render.state === 'running' || titlesPending() || thumbsPending();
   if (waiting && view === 'shorts') schedule(SH.render.state === 'running' ? 1000 : 3000);
 }
 
@@ -1153,6 +1247,14 @@ function titlesPending() {
   const t = SH && SH.titles;
   if (!t) return true;
   return !t.options.final || Object.keys(t.options).some((k) => !(k in t.picked));
+}
+
+// A titled short with no thumbnails yet, or a thumbnail request Claude hasn't answered.
+function thumbsPending() {
+  const t = SH && SH.thumbs;
+  if (!t || !SH.titles) return false;
+  return t.requests.some((r) => r.target !== 'final')
+    || Object.keys(SH.titles.picked).some((n) => n !== 'final' && !(t.options[n] || []).length);
 }
 
 function drawFinalTitle() {

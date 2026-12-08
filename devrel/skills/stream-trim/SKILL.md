@@ -1,6 +1,6 @@
 ---
 name: stream-trim
-description: "Trim a live-stream recording and export it without Premiere. Opens a local page on the raw OBS file with In and Out already set to the first and last words, applies the recording setup from a profile (Ryan's: drop Full Mix and Spotify, mic 9 frames earlier) and the Podcast Voice replacement, and renders <name>-final.mp4 in 4K to renders/ next to the recording, then shows a shortlist of shorts from inside the edit and renders the ones Ryan picks with the same audio. Use to trim, edit, export, or render a stream, to make shorts from the finished edit, to skip Premiere for a stream, or to make or edit caption looks for shorts."
+description: "Trim a live-stream recording and export it without Premiere. Opens a local page on the raw OBS file with In and Out already set to the first and last words, applies the recording setup from a profile (Ryan's: drop Full Mix and Spotify, mic 9 frames earlier) and the Podcast Voice replacement, lets Ryan cut sections out of the middle, and renders <name>-final.mp4 in 4K to renders/ next to the recording, then shows a shortlist of shorts from inside the edit and renders the ones Ryan picks with the same audio. Use to trim, edit, export, or render a stream, to make shorts from the finished edit, to skip Premiere for a stream, or to make or edit caption looks for shorts."
 allowed-tools: Bash(python3 *) Bash(bash *) Bash(ffmpeg *) Bash(ffprobe *) Bash(open *) Bash(curl *) Bash(mv *) Bash(rm *) Read Write Edit Skill
 ---
 
@@ -43,6 +43,7 @@ A **profile** describes a recording setup: which OBS tracks to keep and what eac
 5. **Tell Ryan** what prepare printed, as one short list:
    - In, Out and length, as h:mm:ss
    - the keys: Space, J/K/L, I/O, arrows (1 frame), Shift+arrows (1 s), Q/W to jump to In/Out, drag the markers
+   - cuts, for a stretch to take out of the middle (a screenshare showing Slack): C where it starts, V where it ends, X removes the cut under the playhead, and the orange edges drag. Playing skips the cuts, the Length readout leaves them out, and Render removes them. Cuts live on the page until Render, like In and Out, so a reload loses them
    - that Render writes `renders/<name>-final.mp4` next to the recording and never overwrites one, and that picking a title later renames it
    - that the Shorts tab works right away: it shows the transcription's progress until the shortlist is in, and he can pick and render shorts while the final renders (both run slower side by side)
 
@@ -86,6 +87,7 @@ A **profile** describes a recording setup: which OBS tracks to keep and what eac
      ```
      (seconds, 3 decimals). Its scored title options go on the page under the finished render, and Ryan's pick renames the final to `renders/<Title>.mp4`. It writes `renders/youtube-description.txt` next to the final, with chapters that match the final, his picked title, and the voice pass.
    - With any other profile, that skill's template and voice cards are Ryan's, so don't use it. Offer the chapter list instead: invoke `analyze-stream-recording` with `<raw path> --window <start> <end>` and give them its Chapters section.
+   - **If `edit.cuts` isn't empty**, the window still holds the cut stretches, so the chapters after a cut are late by the cut time before them. Fix the chapters in `renders/youtube-description.txt` (or the list you give them) before telling Ryan it's done. A chapter at `T` on the final's clock sits at `edit.in + T` on the video clock (add `shift` for the transcript clock). Take off the length of every cut that ends before that point. If a chapter starts inside a cut, move it to the cut's end. Then check YouTube's rules still hold: the first at 00:00, at least 3 chapters, each at least 10 s long. Leave out anything said only during a cut. List the chapters you moved.
    - Then make the final's thumbnails, as in **Thumbnails** steps 1 to 5 below: landscape, 3 options, each polished once with vidIQ. Then run **Thumbnails** step 6 for every video, the final and the shorts.
 
 10. **When he asks about the final render,** check it:
@@ -108,6 +110,7 @@ For the final and each rendered short, after its title is picked. They're built 
    ```bash
    python3 ${CLAUDE_SKILL_DIR}/scripts/thumbs.py frames "<raw path>" <edit.in> <edit.out> <scratchpad>/frames-final
    ```
+   Add `--cut <start> <end>` for each pair in `edit.cuts`, so no frame comes from a stretch Ryan cut.
    For a short, pass the clip's `start` and `end` from `shorts/shorts.json` as they are (`HH:MM:SS.xx` is fine), plus `--shift <shift>`, since they're on the transcript clock:
    ```bash
    python3 ${CLAUDE_SKILL_DIR}/scripts/thumbs.py frames "<raw path>" <start> <end> <scratchpad>/frames-<n> --shift <shift>
@@ -173,6 +176,7 @@ For someone with their own OBS setup, when `profiles.py check` says `NO_DEFAULT`
 - `SETUP.md` is the overview for anyone setting this up: what's required, what's optional (viDIQ), what only runs for Ryan, and what first-run setup asks. Point a new user to it.
 - Titles picked on the page: `:` becomes ` -` and `/` becomes `-` in the file name, since Finder won't take them. Picking again renames from the current name, and a name that's already taken is refused. The cache's `edit.json` and `shorts/shorts.json` follow each rename, so the page, the Streams tab and re-renders all find the renamed files.
 - The page's Streams tab lists every recording with a cache, newest first: whether the raw is local, the final, shorts and description, and the cache size, with Show in Finder buttons and a Copy command button for `/stream-trim` on that recording. It's built from the caches, so deleting a cache folder takes its stream off the list. Show in Finder is also next to Render once the final exists, and in the Shorts tab.
+- Cuts are saved in the cache's `edit.json` as `"cuts": [[start, end], ...]` (video clock, on the frame grid, sorted, merged, inside In/Out; a cut that touched In or Out moved it instead). The render joins the pieces in one encode with a 10 ms audio fade at each join. A short that overlaps a cut counts as outside the edit, and its times on the page are on the final's clock.
 - The cache (preview, waveform, analysis) is in `~/Library/Caches/stream-trim/`, never next to the recording. That keeps a 1 GB preview out of Google Drive. Deleting the folder is safe.
 - Default In is 0.5 s before the first word, but only when the mic is silent for at least 60 s from the start (Starting Soon). Otherwise In is 0. Default Out is 1 s after the last word.
 - File ownership for shorts: Claude writes `shorts/candidates.json`, and only that. The page writes `shorts/shorts.json` with Ryan's picks, which keeps `shorts.py ... all` meaning "what Ryan picked". To change a clip after a render, edit `shorts.json` and re-render as in `stream-shorts`.

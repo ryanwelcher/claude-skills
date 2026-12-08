@@ -37,8 +37,16 @@ def video_span(clip, shift):
 
 
 def inside(clip, edit, shift):
+    """Inside In/Out and clear of every cut."""
     start, end = video_span(clip, shift)
-    return edit["in"] <= start and end <= edit["out"]
+    return (edit["in"] <= start and end <= edit["out"]
+            and not any(a < end and start < b for a, b in edit.get("cuts") or ()))
+
+
+def from_in(t, edit):
+    """Video time t on the final's clock: from In, less the cuts before it."""
+    cut = sum(min(b, t) - a for a, b in edit.get("cuts") or () if a < t)
+    return t - edit["in"] - cut
 
 
 def load_candidates(path, edit, shift):
@@ -65,7 +73,7 @@ def describe(c, edit, shift):
     and its times from In."""
     start, end = to_secs(c["start"]), to_secs(c["end"])
     return {**c, "n": number(c), "inside": inside(c, edit, shift),
-            "edit_start": start - shift - edit["in"], "edit_end": end - shift - edit["in"]}
+            "edit_start": from_in(start - shift, edit), "edit_end": from_in(end - shift, edit)}
 
 
 def profile_fields(profile):

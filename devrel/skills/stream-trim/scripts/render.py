@@ -1,4 +1,4 @@
-"""Render the final video: frame-accurate In/Out on the raw OBS file, 4K
+"""Render the final video: frame-accurate In/Out and cuts on the raw OBS file, 4K
 HEVC (software x265), the stream-trim mix and voice chain, two-pass loudness on the whole
 mix. Writes renders/<name>-final.mp4 next to the recording, never over an existing one."""
 import os
@@ -62,7 +62,76 @@ def snap_range(in_s, out_s, fps, duration):
     return round(in_s * fps) / fps, min(duration, round(out_s * fps) / fps)
 
 
-def render_final(raw, in_s, out_s, profile, progress=None, stop=None):
+def normalize_cuts(in_s, out_s, cuts, fps, duration):
+    """Cuts (raw seconds, video clock) on the frame grid, clipped to In/Out,
+    sorted, with overlapping or touching ones merged. Empty ones are dropped."""
+    in_s, out_s = snap_range(in_s, out_s, fps, duration)
+    spans = []
+    for a, b in cuts or ():
+        a, b = snap_range(max(a, in_s), min(b, out_s), fps, duration)
+        if b > a:
+            spans.append([a, b])
+    spans.sort()
+    merged = []
+    for a, b in spans:
+        if merged and a <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], b)
+        else:
+            merged.append([a, b])
+    return merged
+
+
+def keep_ranges(in_s, out_s, cuts):
+    """The pieces of In..Out that normalized cuts leave, in order."""
+    kept, at = [], in_s
+    for a, b in cuts:
+        if a > at:
+            kept.append((at, a))
+        at = max(at, b)
+    if out_s > at:
+        kept.append((at, out_s))
+    return kept
+
+
+def final_time(t, in_s, cuts):
+    """Raw time `t` (video clock) on the final's clock: seconds from In, less
+    the cut time before it. A time inside a cut maps to where the cut was."""
+    before = sum(min(b, t) - a for a, b in cuts if a < t)
+    return max(0.0, t - in_s - before)
+
+
+# Each join fades the audio out and back in over this long, so a cut never clicks.
+JOIN_FADE = 0.01
+
+
+def _pieces(kept, start, fps, with_video):
+    """Filters that cut [mix] (and [0:v]) into the `kept` pieces and join them
+    into [cut] (and [v]). `kept` is in raw seconds; the input starts at `start`."""
+    n = len(kept)
+    parts = [f"[mix]asplit={n}" + "".join(f"[m{i}]" for i in range(n))]
+    if with_video:
+        parts.append(f"[0:v]split={n}" + "".join(f"[s{i}]" for i in range(n)))
+    joins = ""
+    for i, (a, b) in enumerate(kept):
+        rel_a, rel_b = a - start, b - start
+        fades = ""
+        if i > 0:
+            fades += f",afade=t=in:st=0:d={JOIN_FADE}"
+        if i < n - 1:
+            fades += f",afade=t=out:st={max(0.0, rel_b - rel_a - JOIN_FADE)}:d={JOIN_FADE}"
+        parts.append(f"[m{i}]atrim=start={rel_a}:end={rel_b},asetpts=PTS-STARTPTS{fades}[a{i}]")
+        if with_video:
+            # Frame numbers, not seconds: the pieces sit on the frame grid.
+            parts.append(f"[s{i}]trim=start_frame={round(rel_a * fps)}:end_frame={round(rel_b * fps)},"
+                         f"setpts=PTS-STARTPTS[t{i}]")
+            joins += f"[t{i}][a{i}]"
+        else:
+            joins += f"[a{i}]"
+    parts.append(joins + (f"concat=n={n}:v=1:a=1[v][cut]" if with_video else f"concat=n={n}:v=0:a=1[cut]"))
+    return ";" + ";".join(parts)
+
+
+def render_final(raw, in_s, out_s, profile, progress=None, stop=None, cuts=None):
     out = final_path(raw)
     if os.path.exists(out):
         raise FileExistsError(f"{out} already exists")
@@ -72,28 +141,39 @@ def render_final(raw, in_s, out_s, profile, progress=None, stop=None):
     if not (0 <= in_s < out_s <= duration):
         raise ValueError(f"bad In/Out {in_s}/{out_s} for a {duration:.2f} s recording")
 
+    cuts = normalize_cuts(in_s, out_s, cuts, fps, duration)
     in_s, out_s = snap_range(in_s, out_s, fps, duration)
     if out_s <= in_s:
         raise ValueError(f"In/Out {in_s}/{out_s} are less than a frame apart")
+    kept = keep_ranges(in_s, out_s, cuts)
+    if not kept:
+        raise ValueError("the cuts remove everything between In and Out")
+    # A cut that touches In or Out just moves it.
+    in_s, out_s = kept[0][0], kept[-1][1]
 
     graph, shift = audio_chain.mix_graph(profile, fps)
-    length = out_s - in_s
-    graph += f";[mix]atrim=duration={length}[cut]"
-    # The mic needs `shift` more seconds of input than the cut, but never
+    span = out_s - in_s
+    length = sum(b - a for a, b in kept)
+    if len(kept) == 1:
+        measure_graph = graph + f";[mix]atrim=duration={length}[cut]"
+        encode_graph = measure_graph + f";[0:v]trim=duration={length},setpts=PTS-STARTPTS[v]"
+    else:
+        measure_graph = graph + _pieces(kept, in_s, fps, with_video=False)
+        encode_graph = graph + _pieces(kept, in_s, fps, with_video=True)
+    # The mic needs `shift` more seconds of input than the edit spans, but never
     # past the end of the file.
-    src = ["-ss", str(in_s), "-t", str(min(length + shift, duration - in_s)), "-i", raw]
+    src = ["-ss", str(in_s), "-t", str(min(span + shift, duration - in_s)), "-i", raw]
 
     first = measure.parse_loudnorm(_run(
         src + ["-vn", "-filter_complex",
-               graph + f";[cut]loudnorm={audio_chain.loudness_target(chain)}:print_format=json[a]",
+               measure_graph + f";[cut]loudnorm={audio_chain.loudness_target(chain)}:print_format=json[a]",
                "-map", "[a]", "-f", "null", "-"], length, "measuring", progress, stop))
 
     partial = out.replace("-final.mp4", "-final.partial.mp4")
     os.makedirs(os.path.dirname(out), exist_ok=True)
     try:
         _run(src + ["-filter_complex",
-                    graph + f";[cut]{audio_chain.second_pass(chain, first)},atrim=duration={length}[a]"
-                    f";[0:v]trim=duration={length},setpts=PTS-STARTPTS[v]",
+                    encode_graph + f";[cut]{audio_chain.second_pass(chain, first)},atrim=duration={length}[a]",
                     "-map", "[v]", "-map", "[a]", *VIDEO, *AUDIO,
                     "-movflags", "+faststart", "-y", partial],
              length, "encoding", progress, stop)

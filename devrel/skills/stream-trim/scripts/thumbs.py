@@ -45,18 +45,35 @@ def parse_time(t):
     return round(secs, 3)
 
 
-def frame_times(start, end, count=30):
-    step = (end - start) / count
-    return [round(start + step * (i + 0.5), 3) for i in range(count)]
+def frame_times(start, end, count=30, cuts=()):
+    """`count` times spread evenly over start..end, skipping the cuts."""
+    pieces, at = [], start
+    for a, b in sorted(cuts):
+        if a > at:
+            pieces.append((at, min(a, end)))
+        at = max(at, b)
+    if end > at:
+        pieces.append((at, end))
+    pieces = [(a, b) for a, b in pieces if b > a]
+    total = sum(b - a for a, b in pieces)
+    out = []
+    for i in range(count):
+        left = total * (i + 0.5) / count
+        for k, (a, b) in enumerate(pieces):
+            if left < b - a or k == len(pieces) - 1:
+                out.append(round(a + left, 3))
+                break
+            left -= b - a
+    return out
 
 
-def frames(raw, start, end, outdir, count=30, keep=8):
+def frames(raw, start, end, outdir, count=30, keep=8, cuts=()):
     if profiles.cloud_only(raw):
         raise ValueError(f"{raw} is only in the cloud. Download it in Finder first "
                          "(right-click, Make available offline).")
     os.makedirs(outdir, exist_ok=True)
     grabbed = []
-    for t in frame_times(start, end, count):
+    for t in frame_times(start, end, count, cuts):
         p = os.path.join(outdir, f"frame-{t:.2f}.jpg")
         r = subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-ss", str(t), "-i", raw,
                             "-frames:v", "1", "-q:v", "2", p], capture_output=True, text=True)
@@ -295,6 +312,8 @@ def main(argv):
     f.add_argument("outdir")
     f.add_argument("--shift", type=float, default=0.0,
                    help="subtract this from start and end (a short's transcript times: pass /api/shorts' shift)")
+    f.add_argument("--cut", nargs=2, type=float, action="append", default=[], metavar=("START", "END"),
+                   help="skip this stretch (the final's cuts, from /api/shorts' edit.cuts); repeat for each")
     c = sub.add_parser("compose")
     c.add_argument("frame")
     for k in "xywh":
@@ -315,7 +334,8 @@ def main(argv):
         print(fit(a.src, a.out, a.orientation))
         return
     if a.cmd == "frames":
-        print(json.dumps(frames(a.raw, round(a.start - a.shift, 3), round(a.end - a.shift, 3), a.outdir), indent=1))
+        print(json.dumps(frames(a.raw, round(a.start - a.shift, 3), round(a.end - a.shift, 3), a.outdir,
+                                cuts=[tuple(c) for c in a.cut]), indent=1))
     else:
         p = profiles.load(a.profile or None)
         print(compose(a.frame, [a.x, a.y, a.w, a.h], a.line, a.orientation, a.out,
