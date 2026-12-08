@@ -10,7 +10,9 @@
   main { max-width: 1280px; margin: 0 auto; padding: 16px 20px 32px; }
   h1 { font-size: 16px; font-weight: 600; margin: 0 0 12px; color: var(--muted); }
   video { width: 100%; max-height: calc(100vh - 290px); background: #000; border-radius: 6px; display: block; }
-  #wave { width: 100%; height: 110px; display: block; margin-top: 10px; background: var(--panel); border-radius: 6px; cursor: pointer; touch-action: none; }
+  #wave { width: 100%; height: 130px; display: block; margin-top: 10px; background: var(--panel); border-radius: 6px; cursor: pointer; touch-action: none; }
+  #zoom { display: flex; gap: 6px; align-items: center; margin-top: 6px; font-size: 13px; }
+  #zoom button { padding: 3px 10px; font-size: 13px; background: #34314a; }
   .readout { display: flex; gap: 28px; margin: 12px 0; font: 600 17px/1 ui-monospace, SFMono-Regular, Menlo, monospace; }
   .readout .in { color: var(--in); } .readout .out { color: var(--out); }
   .readout span small { display: block; font: 12px -apple-system, system-ui, sans-serif; color: var(--muted); margin-bottom: 4px; }
@@ -138,6 +140,7 @@
   <section id="trim-view">
   <video id="video" src="/proxy.mp4" preload="auto"></video>
   <canvas id="wave"></canvas>
+  <div id="zoom"><button id="zoom-out" class="secondary" title="Zoom out (-)">&minus;</button><button id="zoom-in" class="secondary" title="Zoom in (=)">+</button><button id="zoom-fit" class="secondary" title="Whole stream (0)">Fit</button><span class="note" id="zoom-t"></span></div>
   <div class="row">
     <div class="readout">
       <span class="in"><small>In</small><b id="in-t">-</b></span>
@@ -156,6 +159,7 @@
     <kbd>Space</kbd> play/pause &nbsp; <kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd> back 5 s / pause / play (again for faster) &nbsp;
     <kbd>I</kbd> <kbd>O</kbd> set In / Out &nbsp; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> 1 frame &nbsp; <kbd>Shift</kbd>+arrows 1 s &nbsp;
     <kbd>Q</kbd> <kbd>W</kbd> jump to In / Out &nbsp; drag the green and red markers<br>
+    <kbd>=</kbd> <kbd>-</kbd> zoom the waveform in / out &nbsp; <kbd>0</kbd> whole stream &nbsp; pinch or <kbd>&#8984;</kbd>+scroll to zoom where you point, scroll sideways to move<br>
     <kbd>C</kbd> start a cut &nbsp; <kbd>V</kbd> end it &nbsp; <kbd>X</kbd> remove the cut under the playhead &nbsp; drag a cut's orange edges &nbsp; playing skips the cuts
   </div>
   <div id="cuts"></div>
@@ -217,6 +221,8 @@ let cutStart = null;   // C pressed here, waiting for V
 let dragging = null;   // 'in' | 'out' | 'seek' | {cut, edge}
 let polling = null;
 let view = 'trim';
+let v0 = 0, v1 = 0;    // the part of the stream the waveform shows, seconds
+const MIN_SPAN = 2;    // most zoomed in: 2 s across the waveform
 
 // Non-drop timecode from the frame count, like Premiere shows 23.976:
 // 24 frames per timecode second.
@@ -249,7 +255,39 @@ function readout() {
   $('now-t').textContent = tc(video.currentTime);
 }
 
-function x(t) { return t / S.duration * canvas.width; }
+function x(t) { return (t - v0) / (v1 - v0) * canvas.width; }
+
+// Show span seconds, keeping time t at the same fraction f across the waveform.
+function zoomTo(span, t, f) {
+  span = Math.min(S.duration, Math.max(MIN_SPAN, span));
+  v0 = Math.min(S.duration - span, Math.max(0, t - f * span));
+  v1 = v0 + span;
+  $('zoom-t').textContent = span >= S.duration ? 'Whole stream' : `Showing ${tc(v0)} to ${tc(v1)}`;
+}
+function zoomAtPlayhead(factor) {
+  const t = video.currentTime, f = t >= v0 && t <= v1 ? (t - v0) / (v1 - v0) : 0.5;
+  zoomTo((v1 - v0) * factor, t, f);
+}
+// Zoomed in, keep the playhead on screen: page along when it runs off.
+function follow() {
+  if (dragging || v1 - v0 >= S.duration) return;
+  const t = video.currentTime, span = v1 - v0;
+  if (t < v0 || t > v1) zoomTo(span, t, video.paused ? 0.5 : 0.1);
+}
+
+// Timecodes along the top, at a step that leaves room for the labels.
+function ruler(W, dpr) {
+  const span = v1 - v0, steps = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
+  const step = steps.find((s) => s / span * W >= 110 * dpr) || 3600;
+  ctx.font = `${11 * dpr}px ui-monospace, Menlo, monospace`;
+  ctx.textBaseline = 'top';
+  for (let t = Math.ceil(v0 / step) * step; t <= v1; t += step) {
+    ctx.fillStyle = 'rgba(232, 230, 240, 0.25)';
+    ctx.fillRect(x(t), 0, 1 * dpr, 6 * dpr);
+    ctx.fillStyle = 'rgba(232, 230, 240, 0.55)';
+    ctx.fillText(tc(t).slice(0, -3), x(t) + 3 * dpr, 2 * dpr);
+  }
+}
 
 function draw() {
   if (!S) return;
@@ -257,16 +295,17 @@ function draw() {
   if (canvas.width !== canvas.clientWidth * dpr) { canvas.width = canvas.clientWidth * dpr; canvas.height = canvas.clientHeight * dpr; }
   const W = canvas.width, H = canvas.height, mid = H / 2;
   ctx.clearRect(0, 0, W, H);
-  const peaks = S.peaks, perPx = peaks.length / W;
+  const peaks = S.peaks, perS = S.per_s, perPx = (v1 - v0) * perS / W;
   const top = S.peakMax || 1;
   ctx.fillStyle = '#7c6cf0';
   for (let px = 0; px < W; px++) {
     let p = 0;
-    const a = Math.floor(px * perPx), b = Math.max(a + 1, Math.floor((px + 1) * perPx));
+    const a = Math.floor(v0 * perS + px * perPx), b = Math.max(a + 1, Math.floor(v0 * perS + (px + 1) * perPx));
     for (let i = a; i < b && i < peaks.length; i++) p = Math.max(p, peaks[i]);
-    const h = Math.max(1, Math.min(1, p / top) * (H - 8));
-    ctx.fillRect(px, mid - h / 2, 1, h);
+    const h = Math.max(1, Math.min(1, p / top) * (H - 26 * dpr));
+    ctx.fillRect(px, mid + 6 * dpr - h / 2, 1, h);
   }
+  ruler(W, dpr);
   ctx.fillStyle = 'rgba(10, 9, 18, 0.7)';
   ctx.fillRect(0, 0, x(inT), H);
   ctx.fillRect(x(outT), 0, W - x(outT), H);
@@ -300,7 +339,7 @@ function skipCuts() {
   if (c) video.currentTime = c[1] + 0.1 / S.fps;
 }
 
-function tick() { skipCuts(); readout(); draw(); requestAnimationFrame(tick); }
+function tick() { skipCuts(); follow(); readout(); draw(); requestAnimationFrame(tick); }
 
 // Sort, and merge cuts that overlap or touch.
 function tidyCuts() {
@@ -329,12 +368,24 @@ $('cuts').addEventListener('click', (e) => {
 
 function timeAt(e) {
   const r = canvas.getBoundingClientRect();
-  return snap((e.clientX - r.left) / r.width * S.duration);
+  return snap(v0 + (e.clientX - r.left) / r.width * (v1 - v0));
 }
+
+// Pinch (or Cmd/Ctrl + scroll) zooms where the pointer is; scrolling pans.
+canvas.addEventListener('wheel', (e) => {
+  if (!S) return;
+  e.preventDefault();
+  const r = canvas.getBoundingClientRect(), f = (e.clientX - r.left) / r.width, span = v1 - v0;
+  if (e.ctrlKey || e.metaKey) zoomTo(span * Math.exp(e.deltaY * 0.01), v0 + f * span, f);
+  else zoomTo(span, v0 + (e.deltaX || e.deltaY) / r.width * span, 0);
+}, { passive: false });
+$('zoom-in').addEventListener('click', (e) => { e.currentTarget.blur(); zoomAtPlayhead(1 / 3); });
+$('zoom-out').addEventListener('click', (e) => { e.currentTarget.blur(); zoomAtPlayhead(3); });
+$('zoom-fit').addEventListener('click', (e) => { e.currentTarget.blur(); zoomTo(S.duration, 0, 0); });
 
 canvas.addEventListener('pointerdown', (e) => {
   const r = canvas.getBoundingClientRect();
-  const px = e.clientX - r.left, near = (t) => Math.abs(t / S.duration * r.width - px) < 8;
+  const px = e.clientX - r.left, near = (t) => Math.abs((t - v0) / (v1 - v0) * r.width - px) < 8;
   const ci = cuts.findIndex(([a, b]) => near(a) || near(b));
   dragging = near(inT) ? 'in' : near(outT) ? 'out'
     : ci >= 0 ? { cut: ci, edge: near(cuts[ci][0]) ? 0 : 1 } : 'seek';
@@ -392,6 +443,9 @@ document.addEventListener('keydown', (e) => {
     else if (i >= 0) { cuts.splice(i, 1); drawCuts(); }
     else flash('The playhead is not in a cut');
   }
+  else if (k === '=' || k === '+') { zoomAtPlayhead(1 / 3); }
+  else if (k === '-' || k === '_') { zoomAtPlayhead(3); }
+  else if (k === '0') { zoomTo(S.duration, 0, 0); }
   else if (k === 'q') { seekFrame(Math.round(inT * S.fps)); }
   else if (k === 'w') { seekFrame(Math.round(outT * S.fps)); }
   else return;
@@ -452,6 +506,7 @@ $('stop').addEventListener('click', () => fetch('/api/stop', { method: 'POST' })
   inT = snap(start.in); outT = snap(start.out);
   cuts = ((S.edit && S.edit.cuts) || []).map(([a, b]) => [snap(a), snap(b)]);
   drawCuts();
+  zoomTo(S.duration, 0, 0);
   if (S.edit) enableShorts();
   S.peakMax = Math.max(1e-4, ...S.peaks.filter((p) => p > 0).sort((a, b) => a - b).slice(-Math.max(1, Math.floor(S.peaks.length / 200))).slice(0, 1));
   $('name').textContent = S.name;

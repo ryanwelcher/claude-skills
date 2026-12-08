@@ -43,6 +43,7 @@ A **profile** describes a recording setup: which OBS tracks to keep and what eac
 5. **Tell Ryan** what prepare printed, as one short list:
    - In, Out and length, as h:mm:ss
    - the keys: Space, J/K/L, I/O, arrows (1 frame), Shift+arrows (1 s), Q/W to jump to In/Out, drag the markers
+   - zoom, for exact placement: pinch or Cmd+scroll zooms the waveform where he points (down to 2 s across), scrolling sideways moves along, = and - zoom around the playhead, 0 or Fit shows the whole stream, and a ruler shows timecodes
    - cuts, for a stretch to take out of the middle (a screenshare showing Slack): C where it starts, V where it ends, X removes the cut under the playhead, and the orange edges drag. Playing skips the cuts, the Length readout leaves them out, and Render removes them. Cuts live on the page until Render, like In and Out, so a reload loses them
    - that Render writes `renders/<name>-final.mp4` next to the recording and never overwrites one, and that picking a title later renames it
    - that the Shorts tab works right away: it shows the transcription's progress until the shortlist is in, and he can pick and render shorts while the final renders (both run slower side by side)
